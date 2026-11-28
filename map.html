@@ -223,7 +223,7 @@ setTimeout(function(){if(!window.BF_AUTH_LOADED){var m=document.getElementById('
         <div class="btns"><label class="check" for="zn-show"><input type="checkbox" id="zn-show" checked>Show route areas on the map</label></div>
         <div class="count" id="zn-sum"></div>
         <div class="list zlist" id="zn-list"></div>
-        <p class="fine">Splitting again redraws every route from the unvisited sites showing on the map, starting and ending at home base, with the fewest total miles. It uses the hours and minutes per stop set under Plan a single day below. Routes already claimed keep their stops.</p>
+        <p class="fine">Splitting again redraws every route from the unvisited sites showing on the map, starting and ending at home base, with the fewest total miles. It uses the hours and minutes per stop set under Plan a single day below. A stop within about 500 feet of the one before it counts as the same plaza: no drive between them and 4 minutes there instead of a full stop. Routes already claimed keep their stops.</p>
         <div class="btns"><button class="btn" type="button" id="zn-make">Split the map into numbered routes</button></div>
       </div>
       <h2>Plan a single day</h2>
@@ -231,7 +231,7 @@ setTimeout(function(){if(!window.BF_AUTH_LOADED){var m=document.getElementById('
         <label class="f" for="rt-rep">Salesman<select id="rt-rep"></select></label>
         <label class="f" for="rt-date">Day<input type="date" id="rt-date"></label>
         <label class="f" for="rt-hours">Hours in the field<input type="number" id="rt-hours" min="1" max="12" step="0.5" value="8.5"></label>
-        <label class="f" for="rt-stop">Minutes per stop<input type="number" id="rt-stop" min="5" max="90" step="1" value="10"></label>
+        <label class="f" for="rt-stop">Minutes per stop<input type="number" id="rt-stop" min="5" max="90" step="1" value="7"></label>
       </div>
       <p class="lede">Click any site on the map and choose Add to route, or use the buttons. The stops are put in the shortest driving order, starting and ending at home base.</p>
       <div class="btns">
@@ -351,9 +351,14 @@ function finishIn(s,now){if(!s.f)return null;now=now||new Date();return (+s.f.sl
 function waveOf(s,now){if(s.k==='RM')return 0;var m=finishIn(s,now);return m===null?3:m<=2?0:m<=5?1:m<=9?2:3;}
 function finishText(s){if(!s.f)return '';return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+s.f.slice(4,6)-1]+' '+s.f.slice(0,4);}
 function parseSites(text){return text.split('\n').filter(Boolean).map(function(l){var p=l.split('|');var s={id:p[0],k:p[1],n:p[2],a:p[3],z:p[4],la:+p[5],lo:+p[6],sq:+p[7]||0,c:+p[8]||0,d:p[9],o:p[10],u:+p[11]||1,sub:'',x:p[13]||'',f:p[14]||''};s.town=p[12]||townOf(s.a);s.dist=hav(BASE,s);return s;});}
-function greedy(cands,budgetMin,perStop){var cur=BASE,t=0,route=[],pool=cands.slice();while(pool.length){pool.sort(function(x,y){return hav(cur,x)-hav(cur,y);});var picked=-1;for(var i=0;i<Math.min(pool.length,8);i++){var s=pool[i];if(t+driveMin(cur,s)+perStop+driveMin(s,BASE)<=budgetMin){picked=i;break;}}if(picked<0)break;var p=pool.splice(picked,1)[0];t+=driveMin(cur,p)+perStop;route.push(p);cur=p;}return route;}
+/* A stop within about 500 feet of the one before it is the same plaza: park once and walk. No driving time between them, and a short visit instead of a full one. */
+var NEAR_MI=0.1,NEXT_DOOR=4;
+function nextDoor(prev,s){return !!(prev&&prev!==BASE&&prev.la&&s&&s.la&&hav(prev,s)<=NEAR_MI);}
+function legMin(prev,s){return nextDoor(prev,s)?0:driveMin(prev,s);}
+function visitMin(prev,s,perStop){return nextDoor(prev,s)?Math.min(perStop,NEXT_DOOR):perStop;}
+function greedy(cands,budgetMin,perStop){var cur=BASE,t=0,route=[],pool=cands.slice();while(pool.length){pool.sort(function(x,y){return hav(cur,x)-hav(cur,y);});var picked=-1;for(var i=0;i<Math.min(pool.length,8);i++){var s=pool[i];if(t+legMin(cur,s)+visitMin(cur,s,perStop)+driveMin(s,BASE)<=budgetMin){picked=i;break;}}if(picked<0)break;var p=pool.splice(picked,1)[0];t+=legMin(cur,p)+visitMin(cur,p,perStop);route.push(p);cur=p;}return route;}
 function twoOpt(r){var pts=[BASE].concat(r,[BASE]),improved=true,guard=0;while(improved&&guard++<60){improved=false;for(var i=1;i<pts.length-2;i++){for(var j=i+1;j<pts.length-1;j++){var d1=hav(pts[i-1],pts[i])+hav(pts[j],pts[j+1]);var d2=hav(pts[i-1],pts[j])+hav(pts[i],pts[j+1]);if(d2+1e-9<d1){var seg=pts.slice(i,j+1).reverse();for(var k=0;k<seg.length;k++)pts[i+k]=seg[k];improved=true;}}}}return pts.slice(1,-1);}
-function routeStats(stops,perStop){var prev=BASE,drive=0,mi=0,legs=[];stops.forEach(function(s){if(s.la){var m=driveMin(prev,s);drive+=m;mi+=hav(prev,s)*1.3;legs.push(m);prev=s;}else legs.push(0);});drive+=driveMin(prev,BASE);mi+=hav(prev,BASE)*1.3;return {drive:drive,mi:mi,total:drive+stops.length*perStop,legs:legs};}
+function routeStats(stops,perStop){var prev=BASE,drive=0,mi=0,visit=0,near=0,legs=[],door=[];stops.forEach(function(s){if(s.la){var nd=nextDoor(prev,s),m=legMin(prev,s);drive+=m;mi+=hav(prev,s)*1.3;visit+=visitMin(prev,s,perStop);legs.push(m);door.push(nd);if(nd)near++;prev=s;}else{legs.push(0);door.push(false);visit+=perStop;}});drive+=driveMin(prev,BASE);mi+=hav(prev,BASE)*1.3;return {drive:drive,mi:mi,visit:visit,near:near,total:drive+visit,legs:legs,door:door};}
 function mapPt(s){return s.la?(s.la+','+s.lo):encodeURIComponent(s.a+', NC');}
 function mapsLinks(stops){var out=[],b=BASE.la+','+BASE.lo,origin=b;for(var i=0;i<stops.length;i+=9){var g=stops.slice(i,i+9),last=i+9>=stops.length;var dest=last?b:mapPt(g[g.length-1]);var wps=(last?g:g.slice(0,-1)).map(mapPt).join('%7C');out.push({label:(g.length>1?'Stops '+(i+1)+' to '+(i+g.length):'Stop '+(i+1))+(last?', then back':''),url:'https://www.google.com/maps/dir/?api=1&origin='+origin+'&destination='+dest+(wps?'&waypoints='+wps:'')+'&travelmode=driving'});origin=mapPt(g[g.length-1]);}return out;}
 function parseLL(text){var m=String(text||'').match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/);if(!m)return null;var la=+m[1],lo=+m[2];if(la<33||la>37.5||lo>-78||lo<-84)return null;return {la:la,lo:lo};}
@@ -492,7 +497,7 @@ function makeBoard(H){
       var l=H.lead(s.id),st=l.st||'new',done=st!=='new',open=S.stop===s.id,nm=esc(s.n||s.a);
       if(!open&&((S.show==='todo'&&done)||(S.show==='done'&&!done)))return '';
       var r='<li class="ck'+(done?' done':'')+'"><div class="ck-top"><button type="button" class="ck-tick" data-tick="'+esc(s.id)+'" role="checkbox" aria-checked="'+(done?'true':'false')+'" aria-label="Visited: '+nm+'">'+(done?'✓':'')+'</button>'
-        +'<button type="button" class="ck-main" data-ck="'+esc(s.id)+'" aria-expanded="'+(open?'true':'false')+'"><span class="stop-txt"><span class="ck-head"><span class="row-title">'+(i+1)+'. '+nm+'</span>'+H.pill(s.id)+'</span><span class="row-sub">'+esc(s.a)+(s.z?' '+esc(s.z):'')+(l.gc?' · '+esc(l.gc):'')+'</span><span class="row-meta">'+H.metaLine(s)+'</span>'+dateTags(l)+noteLine(l)+'</span></button></div>';
+        +'<button type="button" class="ck-main" data-ck="'+esc(s.id)+'" aria-expanded="'+(open?'true':'false')+'"><span class="stop-txt"><span class="ck-head"><span class="row-title">'+(i+1)+'. '+nm+'</span>'+H.pill(s.id)+'</span><span class="row-sub">'+esc(s.a)+(s.z?' '+esc(s.z):'')+(l.gc?' · '+esc(l.gc):'')+'</span><span class="row-meta">'+H.metaLine(s)+(i>0&&nextDoor(stops[i-1],s)?' · <b>next door to stop '+i+'</b>':'')+'</span>'+dateTags(l)+noteLine(l)+'</span></button></div>';
       if(open){
         r+='<div class="ck-panel"><div class="ck-lab">Where it stands (pick one, it saves straight away)</div><div class="chips" role="group" aria-label="Where it stands">'
           +STAGES.map(function(x){var on=x[0]===st;return '<button type="button" class="chip'+(on?' on':'')+'" data-st="'+x[0]+'" aria-pressed="'+(on?'true':'false')+'">'+esc(x[0]==='new'?'Not visited yet':x[1])+'</button>';}).join('')+'</div>'
@@ -611,7 +616,9 @@ function makeBoard(H){
     $('#ms-more').addEventListener('click',function(){S.limit+=40;renderMaster();});
     $('#ms-list').addEventListener('click',function(e){var t=e.target.closest('[data-open]');if(t)H.openLead(t.dataset.open);});
   }
-  return {begin:begin,render:render,wire:wire,zoneBits:zoneBits,zoneClick:zoneClick,where:where,who:function(n){var k=idx.route[n],c=k&&claims().get(k);return c?H.repName(c.rep):'';},meChanged:function(){S.who=null;S.assign=null;S.open=null;S.stop=null;clearDraft();S.agAll=false;},state:S};
+  /* for a re-split: the stops sitting on someone's checklist, and those claimed routes as they stand (oldest claim first) */
+  function kept(){begin();var out=[];claims().forEach(function(c){var ids=(c.ids||[]).filter(function(x){return !!H.site(x);});if(ids.length)out.push({ids:ids,w:-1,at:c.at||0});});out.sort(function(a,b){return a.at-b.at;});return out;}
+  return {begin:begin,render:render,wire:wire,zoneBits:zoneBits,zoneClick:zoneClick,where:where,kept:kept,claimed:function(id){return !!idx.stop[id];},who:function(n){var k=idx.route[n],c=k&&claims().get(k);return c?H.repName(c.rep):'';},meChanged:function(){S.who=null;S.assign=null;S.open=null;S.stop=null;clearDraft();S.agAll=false;},state:S};
 }
 /*END BOARD*/
 /*END PURE*/
@@ -819,7 +826,7 @@ function setWork(stops){WORK=orderStops(stops).map(function(s){return s.id;});re
 function renderRoute(){
   var p=planInputs(),stops=stopsOf(WORK),st=routeStats(stops,p.per),over=st.total-p.budget;
   $('#rt-stats').innerHTML=stops.length?('<span><b>'+stops.length+'</b> stops</span><span>about <b>'+fmtDur(st.total)+'</b></span><span>'+fmtDur(st.drive)+' driving, '+Math.round(st.mi)+' mi</span>'+(over>1?'<span class="pill t-bad">'+fmtDur(over)+' over the day</span>':'<span class="pill t-good">Fits in '+fmtDur(p.budget)+'</span>')):'<span class="lede">No stops picked yet.</span>';
-  $('#rt-list').innerHTML=stops.map(function(s,i){return '<li class="stop"><button class="stop-main" type="button" data-open="'+esc(s.id)+'"><span class="num">'+(i+1)+'</span><span class="row-main"><span class="row-title">'+esc(s.n||s.a)+'</span><span class="row-sub">'+esc(s.a)+'</span><span class="row-meta">'+metaLine(s)+(st.legs[i]?' · about '+Math.round(st.legs[i])+' min drive':'')+'</span></span></button><button class="btn x" type="button" data-remove="'+esc(s.id)+'" aria-label="Remove '+esc(s.n||s.a)+' from the route">Remove</button></li>';}).join('');
+  $('#rt-list').innerHTML=stops.map(function(s,i){return '<li class="stop"><button class="stop-main" type="button" data-open="'+esc(s.id)+'"><span class="num">'+(i+1)+'</span><span class="row-main"><span class="row-title">'+esc(s.n||s.a)+'</span><span class="row-sub">'+esc(s.a)+'</span><span class="row-meta">'+metaLine(s)+(st.door[i]?' · next door, no drive':(st.legs[i]?' · about '+Math.round(st.legs[i])+' min drive':''))+'</span></span></button><button class="btn x" type="button" data-remove="'+esc(s.id)+'" aria-label="Remove '+esc(s.n||s.a)+' from the route">Remove</button></li>';}).join('');
   $('#rt-save').disabled=!stops.length;$('#rt-save').textContent=ROUTES.has(routeKey())?'Replace the saved route for '+repName(p.rep)+', '+fmtIso(p.date):'Save route for '+repName(p.rep)+', '+fmtIso(p.date);
   $('#rt-trim').hidden=!(over>1);$('#rt-clear').disabled=!stops.length;
   $('#rt-links').innerHTML=stops.length?mapsLinks(stops).map(function(l){return '<a class="btn" href="'+esc(l.url)+'" target="_blank" rel="noopener">Google Maps: '+esc(l.label)+'</a>';}).join(''):'';
@@ -879,12 +886,13 @@ function segmentPool(pool,per,budget){
   return {groups:groups,mi:bestMi};
 }
 function splitAreas(){
-  var p=planInputs(),pool=SHOWN.filter(function(s){return s.la&&s.k!=='RR'&&stageOf(s.id)==='new';});
-  if(!pool.length){toast('No unvisited sites are showing. Check the filters on the Sites tab.');return;}
+  var p=planInputs(),kept=BOARD.kept(),pool=SHOWN.filter(function(s){return s.la&&s.k!=='RR'&&stageOf(s.id)==='new'&&!BOARD.claimed(s.id);});
+  if(!pool.length){toast('No unvisited, unclaimed sites are showing. Check the filters on the Sites tab.');return;}
   var zs=[],bestMi=0,now=new Date();
   (BY_FINISH?[0,1,2,3]:[-1]).forEach(function(w){var part=w<0?pool:pool.filter(function(s){return waveOf(s,now)===w;});if(!part.length)return;var r=segmentPool(part,p.per,p.budget);bestMi+=r.mi;
     r.groups.map(function(g){var la=0,lo=0;g.forEach(function(s){la+=s.la;lo+=s.lo;});return {ids:orderStops(g).map(function(s){return s.id;}),d:hav(BASE,{la:la/g.length,lo:lo/g.length}),w:w};}).sort(function(a,b){return a.d-b.d;}).forEach(function(z){zs.push(z);});});
   if(!BY_FINISH)zs=frontLoad(zs.map(function(z){z.stops=stopsOf(z.ids);return z;}),now);
+  zs=kept.concat(zs); /* routes somebody has claimed stay exactly as they are, at the front */
   ZONES={made:Date.now(),per:p.per,hours:p.budget/60,miles:Math.round(bestMi),list:zs.map(function(z,i){return {n:i+1,ids:z.ids,w:z.w};})};
   armed=null;persist();renderZones();
   toast('Split '+pool.length.toLocaleString()+' sites into '+ZONES.list.length+' numbered routes.');
