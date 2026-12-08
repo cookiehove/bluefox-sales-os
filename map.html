@@ -350,6 +350,7 @@ setTimeout(function(){if(!window.BF_AUTH_LOADED){var m=document.getElementById('
           <label class="btn" for="bk-file">Load a backup file</label>
           <input type="file" id="bk-file" accept="application/json,.json" hidden>
         </div>
+        <p class="fine">Pictures: a backup file holds the small previews. The full-size pictures stay where they were saved.</p>
       </div>
       <div class="card">
         <h2>Site list</h2>
@@ -417,6 +418,60 @@ function frontLoad(zs,now){var sc=zs.map(function(z,i){return {z:z,i:i,u:routeUr
 var QUICK=['Nobody on site','Left a card','Met the superintendent','Got the contractor’s contact','Come back later','Site looks finished'];
 var IN_PLAY=['contact','bidlist','walk_sched','walk_done','quoted'];
 function cfgFrom(c){return {reps:(c.reps||[]).slice(0,2).map(String),office:String((c&&c.office)||'').slice(0,30)};}
+/* ---- pictures on a stop. A picture is shrunk on the device before it is saved. A small preview travels with the lead, so lists show it at once
+   and it works with no signal; the full-size copy is kept on its own and only fetched when someone opens it. ---- */
+var PIC_MAX=8,PIC_SIDE=1600,PIC_THUMB=144,PIC_CHARS=560000,PIC_PATH='config/pic_';
+function picsOf(l){return (l&&Array.isArray(l.pics))?l.pics:[];}
+function okPic(d){return typeof d==='string'&&d.length<1000000&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(d);}
+function picId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,8);}
+function picCount(l){var n=picsOf(l).length;return n?(n===1?'1 picture':n+' pictures'):'';}
+function picDraw(im,side){var w=im.naturalWidth||im.width,h=im.naturalHeight||im.height,k=Math.min(1,side/Math.max(w,h,1)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));var g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);return c;}
+/* long side down to 1,600 pixels, then quality and size stepped down until it is small enough to store */
+function shrinkPic(file){return new Promise(function(res,rej){
+  var u=URL.createObjectURL(file),im=new Image();
+  im.onload=function(){try{var side=PIC_SIDE,q=0.72,c=picDraw(im,side),d=c.toDataURL('image/jpeg',q),n=0;
+      while(d.length>PIC_CHARS&&n<10){n++;if(q>0.5)q-=0.1;else{side=Math.round(side*0.85);c=picDraw(im,side);}d=c.toDataURL('image/jpeg',q);}
+      var th=picDraw(im,PIC_THUMB).toDataURL('image/jpeg',0.5);URL.revokeObjectURL(u);
+      if(!okPic(d)||!okPic(th)||d.length>900000){rej(new Error('too big'));return;}
+      res({d:d,th:th,w:c.width,h:c.height});}catch(e){URL.revokeObjectURL(u);rej(e);}};
+  im.onerror=function(){URL.revokeObjectURL(u);rej(new Error('unreadable'));};
+  im.src=u;});}
+function picBlob(d){var b=atob(d.slice(d.indexOf(',')+1)),n=b.length,a=new Uint8Array(n);for(var i=0;i<n;i++)a[i]=b.charCodeAt(i);return new Blob([a],{type:'image/jpeg'});}
+/* the team database: one document per picture, written at once so a picture taken with no signal is kept and sent later */
+function picStoreDb(db){return {kind:'db',
+  put:function(p,full){return Promise.resolve(db.doc(PIC_PATH+p.id).set({lead:full.lead,t:p.t,by:p.by,w:p.w,h:p.h,d:full.d})).then(function(){return null;});},
+  src:function(p){return new Promise(function(res,rej){var done=false,un=null,tm=setTimeout(function(){fin(null);},12000);
+    function fin(v){if(done)return;done=true;clearTimeout(tm);try{if(un)un();}catch(e){}if(v)res(v);else rej(new Error('missing'));}
+    try{un=db.doc(PIC_PATH+p.id).onSnapshot(function(s){var ex=typeof s.exists==='function'?s.exists():s.exists;if(ex){var d=s.data()||{};fin(okPic(d.d)?d.d:null);}else if(!s.metadata||!s.metadata.fromCache)fin(null);},function(){fin(null);});if(done&&un){try{un();}catch(e){}}}catch(e){fin(null);}});},
+  del:function(p){try{return Promise.resolve(db.doc(PIC_PATH+p.id).delete()).catch(function(){});}catch(e){return Promise.resolve();}}};}
+/* this browser only (the desktop file, or the phone view with no shared data) */
+function picStoreIdb(){var dbp=null;
+  function open(){if(!dbp)dbp=new Promise(function(res,rej){try{var r=indexedDB.open('bf_pics',1);r.onupgradeneeded=function(){r.result.createObjectStore('p');};r.onsuccess=function(){res(r.result);};r.onerror=function(){rej(r.error||new Error('idb'));};}catch(e){rej(e);}});return dbp;}
+  function tx(mode,fn){return open().then(function(d){return new Promise(function(res,rej){var t=d.transaction('p',mode),q=fn(t.objectStore('p'));t.oncomplete=function(){res(q&&q.result);};t.onerror=t.onabort=function(){rej(t.error||new Error('idb'));};});});}
+  return {kind:'local',put:function(p,full){return tx('readwrite',function(s){return s.put(full.d,p.id);}).then(function(){return null;});},
+    src:function(p){return tx('readonly',function(s){return s.get(p.id);}).then(function(v){if(!okPic(v))throw new Error('missing');return v;});},
+    del:function(p){return tx('readwrite',function(s){return s.delete(p.id);}).catch(function(){});}};}
+/* the Claude-hosted page: its own file store, with the page's database as the fallback */
+function picStoreAssets(assets,fallback){return {kind:'assets',
+  put:function(p,full){return Promise.resolve(assets.upload(picBlob(full.d))).then(function(a){if(!a||!/^[A-Za-z0-9_-]+$/.test(String(a.id||'')))throw new Error('upload');return {a:String(a.id)};});},
+  src:function(p){return p.a?(/^[A-Za-z0-9_-]+$/.test(String(p.a))?Promise.resolve('/_blob/'+p.a):Promise.reject(new Error('missing'))):fallback.src(p);},
+  del:function(p){if(!p.a)return fallback.del(p);try{return Promise.resolve(assets.delete(p.a)).catch(function(){});}catch(e){return Promise.resolve();}}};}
+var PIC_CSS='.pics{display:flex;flex-wrap:wrap;gap:8px;align-items:center}'
+ +'.pic{width:72px;height:72px;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#dfe5ee;cursor:pointer;flex:none}'
+ +'.pic img{width:100%;height:100%;object-fit:cover;display:block}'
+ +'.pic:focus-visible{outline:3px solid var(--action);outline-offset:2px}'
+ +'.toast{z-index:3100}'
+ +'html.pv-on,html.pv-on body{overflow:hidden}'
+ +'.pv{position:fixed;top:0;left:0;right:0;bottom:0;z-index:2500;background:#0d1626;color:#fff;display:flex;flex-direction:column}'
+ +'.pv-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 10px max(12px,env(safe-area-inset-left))}'
+ +'.pv-cap{margin:0;font-size:14px;line-height:1.35;flex:1 1 220px;min-width:0;color:#dbe3f1}'
+ +'.pv-btns{display:flex;gap:8px;flex-wrap:wrap}'
+ +'.pv-body{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:auto;cursor:zoom-in;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}'
+ +'.pv-body img{max-width:100%;max-height:100%;object-fit:contain;display:block}'
+ +'.pv.loading .pv-body img{width:min(100%,720px);height:auto;filter:blur(6px)}'
+ +'.pv.zoom .pv-body{display:block;cursor:zoom-out}'
+ +'.pv.zoom .pv-body img{max-width:none;max-height:none}'
+ +'.pv-nav{display:flex;align-items:center;justify-content:center;gap:14px;font-size:14px;padding:10px 12px max(10px,env(safe-area-inset-bottom))}';
 /* a phone number as typed, cut down to what a tap-to-call link needs; nothing when it is too short to be a number */
 function telOf(x){var d=String(x||'').replace(/[^0-9+]/g,'');return d.replace(/\D/g,'').length>=7?d:'';}
 function claimId(made,n){return 'c_'+(Math.round(+made)||0)+'_'+(+n);}
@@ -450,6 +505,7 @@ function makeBoard(H){
     var st=l.st||'new',today=H.todayStr(),h='';
     if(l.wk){var d=String(l.wk).slice(0,10),was=st==='walk_done';if(was||CLOSED.indexOf(st)<0)h+='<span class="pill t-'+(was?'neutral':(d<today?'bad':'good'))+'">'+(was?'Walked ':(d<today?'Walkthrough was ':'Walkthrough '))+esc(fmtWalk(l.wk,H.fmtIso))+'</span>';}
     if(l.next&&CLOSED.indexOf(st)<0)h+='<span class="pill t-'+(l.next<today?'bad':(l.next===today?'warn':'info'))+'">'+(l.next<today?'Follow-up overdue, ':(l.next===today?'Follow up today, ':'Follow up '))+esc(H.fmtIso(l.next))+'</span>';
+    if(picsOf(l).length)h+='<span class="pill t-neutral">'+picCount(l)+'</span>';
     return h?'<span class="tags">'+h+'</span>':'';
   }
   function put(el,html){if(!el)return false;if(el._bh===html)return false;el._bh=html;el.innerHTML=html;return true;}
@@ -549,6 +605,7 @@ function makeBoard(H){
           +'<div class="grid"><label class="f" for="ck-next">Follow up on<input id="ck-next" type="date" value="'+esc(l.next||'')+'"></label><label class="f" for="ck-wk">Walkthrough date<input id="ck-wk" type="date" value="'+esc(String(l.wk||'').slice(0,10))+'"></label><label class="f" for="ck-wkt">Walkthrough time<input id="ck-wkt" type="time" value="'+esc(String(l.wk||'').slice(11,16))+'"></label></div>'
           +'<label class="f" for="ck-note">Note<textarea id="ck-note" maxlength="600" placeholder="Who you spoke to, what they said, what happens next"></textarea></label>'
           +'<div class="ck-lab">Quick notes (tap to drop into the note)</div><div class="chips" role="group" aria-label="Quick notes">'+QUICK.map(function(q,j){return '<button type="button" class="chip q" data-q="'+j+'">'+esc(q)+'</button>';}).join('')+'</div>'
+          +'<div class="ck-lab">Pictures (saved as soon as you add them)</div>'+picStrip(s.id)
           +'<div class="btns"><button class="'+H.sm+' primary" type="button" data-cksave="'+esc(s.id)+'">Save note and dates</button><a class="'+H.sm+'" href="'+esc('https://www.google.com/maps/dir/?api=1&destination='+mapPt(s)+'&travelmode=driving')+'" target="_blank" rel="noopener">Directions</a>'+(telOf(l.ph)?'<a class="'+H.sm+'" href="tel:'+esc(telOf(l.ph))+'">Call '+esc(l.cn||'the contact')+'</a>':'')+'<button class="'+H.sm+'" type="button" data-open="'+esc(s.id)+'">All details</button></div></div>';
       }
       return r+'</li>';
@@ -595,6 +652,115 @@ function makeBoard(H){
     H.saveLead(id,{st:st,rep:ownerRep(id),next:p.next,wk:p.wk,notes:notes.slice(-40)});
     if(!quiet)H.toast(st0?'Saved: '+(st==='new'?'Not visited yet':STAGE_NAME[st])+'.':(st!==old?'Saved. The stop now stands at “'+STAGE_NAME[st]+'”.':'Saved.'));
   }
+  /* ---- pictures: the strip under a stop, adding, and the full-size viewer ---- */
+  var PV={lead:null,id:null,arm:false,hist:false,tok:0},picBusy=null,picTarget=null,picInput=null;
+  function picStore(){return H.picStore?H.picStore():null;}
+  function picInner(id){
+    var l=H.lead(id),all=picsOf(l),ps=all.filter(function(p){return p&&p.id&&okPic(p.th);});
+    var h=ps.map(function(p,i){return '<button type="button" class="pic" data-pic="'+esc(p.id)+'" data-piclead="'+esc(id)+'" aria-label="Open picture '+(i+1)+' of '+ps.length+'"><img src="'+esc(p.th)+'" alt=""></button>';}).join('');
+    if(picBusy===id)h+='<button type="button" class="'+H.sm+'" disabled>Saving the picture…</button>';
+    else if(all.length<PIC_MAX)h+='<button type="button" class="'+H.sm+'" data-picadd="'+esc(id)+'">'+(ps.length?'Add another picture':'Add a picture')+'</button>';
+    else h+='<span class="row-sub">'+PIC_MAX+' pictures, the most a stop holds.</span>';
+    return h;
+  }
+  function picStrip(id){return '<div class="pics" data-pics="'+esc(id)+'">'+picInner(id)+'</div>';}
+  /* every strip on the page (checklist, details sheet, map drawer) follows the lead as it changes */
+  function picRefresh(){if(!document.querySelectorAll)return;[].forEach.call(document.querySelectorAll('[data-pics]'),function(el){var h=picInner(el.getAttribute('data-pics'));if(el._ph===undefined)el._ph=el.innerHTML;if(el._ph!==h){el._ph=h;el.innerHTML=h;}});
+    if(PV.id&&!picsOf(H.lead(PV.lead)).some(function(p){return p.id===PV.id;}))pvClose();}
+  function picPick(id){
+    if(!picStore()||!document.createElement){H.toast('Pictures cannot be saved here.');return;}
+    if(picBusy){H.toast('Still saving the last picture. Give it a moment.');return;}
+    if(picsOf(H.lead(id)).length>=PIC_MAX){H.toast('This stop already has '+PIC_MAX+' pictures, the most it holds. Remove one to add another.');return;}
+    picTarget=id;
+    if(!picInput){picInput=document.createElement('input');picInput.type='file';picInput.accept='image/*';picInput.multiple=true;picInput.tabIndex=-1;picInput.id='pic-file';picInput.setAttribute('aria-hidden','true');
+      picInput.style.cssText='position:fixed;left:-200px;top:0;width:1px;height:1px;opacity:0';
+      picInput.addEventListener('change',function(){var fs=[].slice.call(picInput.files||[]),to=picTarget;try{picInput.value='';}catch(e){}if(to&&fs.length)picAdd(to,fs);});
+      document.body.appendChild(picInput);}
+    picInput.click();
+  }
+  function picAdd(id,files){
+    var st=picStore(),room=PIC_MAX-picsOf(H.lead(id)).length,over=files.length>room;files=files.slice(0,Math.max(0,room));
+    if(!st||!files.length)return Promise.resolve();
+    picBusy=id;renderOpen();picRefresh();
+    var okN=0,badN=0,chain=Promise.resolve();
+    files.forEach(function(f){chain=chain.then(function(){
+      return shrinkPic(f).then(function(o){var p={id:picId(),t:Date.now(),by:H.meName(),th:o.th,w:o.w,h:o.h};
+        return Promise.resolve(st.put(p,{lead:id,d:o.d})).then(function(x){if(x&&x.a)p.a=x.a;
+          var l=H.lead(id),old=l.st||'new',patch={pics:picsOf(l).concat([p])};
+          /* a salesman's first picture at a stop counts as having been there, the same as his first note */
+          if(old==='new'&&H.me()!=='office'){patch.st='visited';patch.rep=ownerRep(id);patch.notes=stamp(l,old,'visited','');}
+          H.saveLead(id,patch);okN++;});
+      }).catch(function(){badN++;});});});
+    return chain.then(function(){picBusy=null;renderOpen();picRefresh();
+      H.toast(okN?((okN===1?'Picture saved.':okN+' pictures saved.')+(badN?' '+badN+' could not be read.':'')+(over?' The stop is full at '+PIC_MAX+', so the rest were left out.':'')):'That picture could not be saved. Use a normal photo (JPG or PNG) and try again.');});
+  }
+  function pvMake(){
+    var el=document.getElementById('pv');if(el)return el;
+    el=document.createElement('div');el.id='pv';el.className='pv';el.hidden=true;el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Picture from the stop');
+    el.innerHTML='<div class="pv-bar"><p class="pv-cap" id="pv-cap"></p><div class="pv-btns"><a class="'+H.sm+'" id="pv-save" download="bluefox-stop-picture.jpg" href="#" hidden>Save a copy</a><button type="button" class="'+H.sm+' danger" id="pv-del" data-pv="del">Remove</button><button type="button" class="'+H.sm+'" data-pv="close">Close</button></div></div>'
+      +'<div class="pv-body" data-pv="zoom"><img id="pv-img" alt="Picture from the stop"></div>'
+      +'<div class="pv-nav" id="pv-nav"><button type="button" class="'+H.sm+'" id="pv-prev" data-pv="prev">Previous</button><span id="pv-n"></span><button type="button" class="'+H.sm+'" id="pv-next" data-pv="next">Next</button></div>';
+    document.body.appendChild(el);return el;
+  }
+  function pvList(){return picsOf(H.lead(PV.lead)).filter(function(p){return p&&p.id;});}
+  function pvShow(){
+    var el=pvMake(),ps=pvList(),i=-1;ps.forEach(function(p,j){if(p.id===PV.id)i=j;});
+    if(i<0){pvClose();return;}
+    var p=ps[i],g=function(x){return document.getElementById(x);},img=g('pv-img'),s=H.site(PV.lead),tok=++PV.tok,cap=(s?(s.n||s.a)+' · ':'')+'added by '+(p.by||'someone')+', '+H.fmtWhen(p.t);
+    g('pv-cap').textContent=cap;g('pv-n').textContent=(i+1)+' of '+ps.length;g('pv-nav').hidden=ps.length<2;g('pv-prev').disabled=i===0;g('pv-next').disabled=i===ps.length-1;
+    g('pv-del').textContent=PV.arm?'Tap again to remove':'Remove';
+    var sv=g('pv-save');sv.hidden=true;sv.setAttribute('href','#');
+    if(okPic(p.th))img.src=p.th;else img.removeAttribute('src');
+    el.classList.add('loading');el.classList.remove('zoom');
+    var st=picStore();
+    Promise.resolve().then(function(){if(!st)throw new Error('none');return st.src(p);}).then(function(src){
+      if(tok!==PV.tok)return;
+      if(okPic(src)||/^\/_blob\/[A-Za-z0-9_-]+$/.test(String(src))){img.src=src;sv.setAttribute('href',src);sv.hidden=false;el.classList.remove('loading');}
+      else throw new Error('bad');
+    }).catch(function(){if(tok!==PV.tok)return;el.classList.remove('loading');g('pv-cap').textContent=cap+' · The full-size picture has not reached this device yet. It loads once there is signal.';});
+  }
+  function pvOpen(lead,id){
+    if(!document.createElement)return;
+    PV.lead=lead;PV.id=id;PV.arm=false;var el=pvMake();el.hidden=false;document.documentElement.classList.add('pv-on');
+    /* one step in the phone's Back history, so Back closes the picture and nothing else */
+    if(!PV.hist){try{history.pushState({bfPic:1},'');PV.hist=true;}catch(e){}}
+    pvShow();var c=el.querySelector('[data-pv="close"]');if(c&&c.focus){try{c.focus();}catch(e){}}
+  }
+  function pvClose(fromBack){
+    var was=PV.id;PV.lead=null;PV.id=null;PV.arm=false;PV.tok++;
+    if(document.getElementById){var el=document.getElementById('pv'),img=document.getElementById('pv-img');if(el)el.hidden=true;if(img)img.removeAttribute('src');}
+    if(document.documentElement)document.documentElement.classList.remove('pv-on');
+    if(PV.hist){PV.hist=false;if(fromBack!==true&&was){try{if(history.state&&history.state.bfPic)history.back();}catch(e){}}}
+  }
+  function pvStep(d){var ps=pvList(),i=-1;ps.forEach(function(p,j){if(p.id===PV.id)i=j;});var n=i+d;if(i<0||n<0||n>=ps.length)return;PV.id=ps[n].id;PV.arm=false;pvShow();}
+  function pvDel(){
+    if(!PV.id)return;
+    if(!PV.arm){PV.arm=true;var b=document.getElementById('pv-del');if(b)b.textContent='Tap again to remove';var at=PV.id;setTimeout(function(){if(PV.arm&&PV.id===at){PV.arm=false;var b2=document.getElementById('pv-del');if(b2)b2.textContent='Remove';}},4000);return;}
+    var id=PV.lead,ps=pvList(),i=-1;ps.forEach(function(p,j){if(p.id===PV.id)i=j;});PV.arm=false;if(i<0){pvClose();return;}
+    var gone=ps[i],left=ps.filter(function(p){return p.id!==gone.id;});
+    PV.id=left.length?left[Math.min(i,left.length-1)].id:null;
+    H.saveLead(id,{pics:left});
+    try{var st=picStore();if(st)Promise.resolve(st.del(gone)).catch(function(){});}catch(e){}
+    H.toast('Picture removed.');
+    if(PV.id)pvShow();else{PV.id=gone.id;pvClose();}
+    renderOpen();picRefresh();
+  }
+  function picWire(){
+    if(!document.createElement||!document.head)return;
+    var css=document.createElement('style');css.textContent=PIC_CSS;document.head.appendChild(css);
+    document.addEventListener('click',function(e){
+      var t=e.target&&e.target.closest?e.target.closest('[data-picadd],[data-pic],[data-pv]'):null;if(!t)return;var d=t.dataset||{};
+      if(d.picadd){e.preventDefault();picPick(d.picadd);}
+      else if(d.pic){e.preventDefault();pvOpen(d.piclead,d.pic);}
+      else if(d.pv==='close')pvClose();
+      else if(d.pv==='prev')pvStep(-1);
+      else if(d.pv==='next')pvStep(1);
+      else if(d.pv==='del')pvDel();
+      else if(d.pv==='zoom'){var el=document.getElementById('pv');if(el&&!el.classList.contains('loading'))el.classList.toggle('zoom');}
+    });
+    document.addEventListener('keydown',function(e){if(!PV.id)return;if(e.key==='Escape'){e.stopPropagation();pvClose();}else if(e.key==='ArrowLeft')pvStep(-1);else if(e.key==='ArrowRight')pvStep(1);},true);
+    window.addEventListener('popstate',function(){if(PV.id&&PV.hist&&!(history.state&&history.state.bfPic)){PV.hist=false;pvClose(true);}});
+  }
   function ckClick(e){
     var t=e.target.closest('[data-tick],[data-ck],[data-st],[data-q],[data-cksave],[data-open],[data-rel]');if(!t)return;var d=t.dataset||{};
     if(d.open){H.openLead(d.open);return;}
@@ -607,7 +773,7 @@ function makeBoard(H){
   }
 
   /* the master list: every lead anyone has worked, whichever route it is on */
-  function worked(l){return !!l&&(!!(l.st&&l.st!=='new')||!!l.site||!!l.gc||!!l.cn||!!l.ph||!!l.em||!!l.next||!!lastNote(l));}
+  function worked(l){return !!l&&(!!(l.st&&l.st!=='new')||!!l.site||!!l.gc||!!l.cn||!!l.ph||!!l.em||!!l.next||!!lastNote(l)||picsOf(l).length>0);}
   function renderMaster(){
     var box=$('#ms-list');if(!box)return;
     var rk=Array.from(claims().keys());
@@ -646,8 +812,9 @@ function makeBoard(H){
     $('#ms-more').hidden=out.length<=S.limit;
   }
   function where(id){var k=idx.stop[id],c=k&&claims().get(k);if(c)return 'On '+label(k)+', claimed by '+H.repName(c.rep);return zoneNum[id]!==undefined?'On Route '+(+zoneNum[id])+(idx.route[zoneNum[id]]?'':', not claimed yet'):'';}
-  function render(){begin();renderClaims();renderAgenda();renderOpen();renderMaster();}
+  function render(){begin();renderClaims();renderAgenda();renderOpen();renderMaster();picRefresh();}
   function wire(){
+    picWire();
     $('#ms-stage').innerHTML=[['','Everything worked so far'],['active','In play: contact made through quote'],['due','Follow-up due'],['walk','Walkthrough coming up']].concat(STAGES).map(function(o){return '<option value="'+o[0]+'">'+esc(o[1])+'</option>';}).join('');
     $('#ms-sort').innerHTML=[['upd','Last updated'],['route','Grouped by route'],['stage','Furthest along first'],['next','Follow-up date']].map(function(o){return '<option value="'+o[0]+'">'+esc(o[1])+'</option>';}).join('');
     $('#ck-who').addEventListener('change',function(){S.who=$('#ck-who').value;S.open=null;S.stop=null;clearDraft();S.agAll=false;render();});
@@ -663,7 +830,7 @@ function makeBoard(H){
   }
   /* for a re-split: the stops sitting on someone's checklist, and those claimed routes as they stand (oldest claim first) */
   function kept(){begin();var out=[];claims().forEach(function(c){var ids=(c.ids||[]).filter(function(x){return !!H.site(x);});if(ids.length)out.push({ids:ids,w:-1,at:c.at||0});});out.sort(function(a,b){return a.at-b.at;});return out;}
-  return {begin:begin,render:render,wire:wire,zoneBits:zoneBits,zoneClick:zoneClick,where:where,kept:kept,claimed:function(id){return !!idx.stop[id];},who:function(n){var k=idx.route[n],c=k&&claims().get(k);return c?H.repName(c.rep):'';},meChanged:function(){S.who=null;S.assign=null;S.open=null;S.stop=null;clearDraft();S.agAll=false;},state:S};
+  return {begin:begin,render:render,wire:wire,zoneBits:zoneBits,zoneClick:zoneClick,where:where,kept:kept,claimed:function(id){return !!idx.stop[id];},who:function(n){var k=idx.route[n],c=k&&claims().get(k);return c?H.repName(c.rep):'';},meChanged:function(){S.who=null;S.assign=null;S.open=null;S.stop=null;clearDraft();S.agAll=false;},state:S,picStrip:picStrip,picAdd:picAdd,picOpen:pvOpen,picClose:pvClose};
 }
 /*END BOARD*/
 /*END PURE*/
@@ -728,7 +895,7 @@ function loadPack(file){var rd=new FileReader();rd.onload=function(){var o;try{o
 function connectHosted(){
   var c=document.querySelector('.conn');function setConn(k,t){c.textContent=t;c.style.background=k==='live'?'#1d7a52':(k==='err'?'#a3261e':'#8a5a00');}
   window.BFREADY.then(function(a){
-    ACCT=a;db=a.db;$('#acct-email').textContent=a.email;
+    ACCT=a;db=a.db;PICSTORE=picStoreDb(db);$('#acct-email').textContent=a.email;
     window.BF_onWriteError=function(e){toast((e&&e.code==='permission-denied')?'That change was refused. This sign-in is not on the team list.':'That change did not save ('+((e&&e.code)||'error')+'). Check your connection and try again.');};
     setConn('','Connecting…');
     var live=false,slow=setTimeout(function(){if(!live)setConn('','No connection. Changes are kept and sent later');},10000);
@@ -1022,6 +1189,7 @@ function openLead(id,pan){
     +'<label class="f" for="sh-wkt">Walkthrough time<input id="sh-wkt" type="time" value="'+esc(String(l.wk||'').slice(11,16))+'"></label>'
     +'</div><label class="f" for="sh-note">Add a note<textarea id="sh-note" maxlength="600" placeholder="Who you spoke to, what they said, what happens next"></textarea></label>'
     +'<div class="btns"><button class="btn primary" type="button" data-d="save">Save</button></div></div>';
+  h+='<div class="card"><h3>Pictures</h3>'+BOARD.picStrip(id)+'<p class="fine">Up to '+PIC_MAX+' for each stop. A picture is saved the moment it is added, so there is no need to press Save. Click one to see it full size.</p></div>';
   h+='<div class="card"><h3>History</h3>'+(notes.length?notes.map(function(n){return '<div class="note"><time>'+esc(fmtWhen(n.t))+' · '+esc(n.by||'')+'</time>'+esc(n.x)+'</div>';}).join(''):'<p class="row-sub">No notes yet.</p>')+'</div>';
   var d=$('#drawer');d.innerHTML=h;d.hidden=false;d.scrollTop=0;
   if(pan&&map&&s.la)map.setView([s.la,s.lo],Math.max(map.getZoom(),14));
@@ -1075,10 +1243,11 @@ function exportData(){try{var blob=new Blob([JSON.stringify(snapshot())],{type:'
 function importData(file){var rd=new FileReader();rd.onload=function(){try{var o=JSON.parse(rd.result);if(!o||o.app!=='bluefox-sales-os'||typeof o.leads!=='object')throw new Error('bad');if(!db){toast('Sign in first.');return;}Object.keys(o.leads||{}).forEach(function(k){LEADS.set(k,o.leads[k]);});Object.keys(o.routes||{}).forEach(function(k){ROUTES.set(k,o.routes[k]);});Object.keys(o.claims||{}).forEach(function(k){if(String(k).slice(0,2)==='c_')CLAIMS.set(k,o.claims[k]);});persist();fillReps();refresh();toast('Backup added to the team\u2019s shared data.');}catch(e){toast('That file is not a Bluefox Sales OS backup.');}};rd.readAsText(file);}
 
 /* wiring */
+var PICSTORE=picStoreIdb();
 var BOARD=makeBoard({$:$,esc:esc,sm:'btn x',fmtDur:fmtDur,fmtWhen:fmtWhen,fmtIso:fmtIso,todayStr:todayStr,
   lead:L_,leads:function(){return LEADS;},site:function(id){return BY.get(id);},stageOf:stageOf,stopsOf:stopsOf,orderStops:orderStops,metaLine:metaLine,pill:pill,
   repName:repName,reps:function(){return CFG.reps;},me:function(){return ME;},meName:meName,zones:function(){return ZONES;},claims:function(){return CLAIMS;},
-  saveClaim:saveClaim,saveLead:saveLead,openLead:function(id){openLead(id,true);},toast:toast,redrawZones:function(){renderZones();},
+  saveClaim:saveClaim,saveLead:saveLead,openLead:function(id){openLead(id,true);},toast:toast,redrawZones:function(){renderZones();},picStore:function(){return PICSTORE;},
   showChecklist:function(){showTab('check');},
   onOpenStop:function(id){var s=BY.get(id);if(map&&s&&s.la)map.setView([s.la,s.lo],Math.max(map.getZoom(),15));},
   onOpenRoute:function(stops){var pts=stops.filter(function(s){return s.la;});if(map&&pts.length)map.fitBounds(L.latLngBounds(pts.map(function(s){return [s.la,s.lo];})),{padding:[60,60]});}});
