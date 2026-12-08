@@ -2,9 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b2a6f">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sales OS">
 <title>Bluefox Sales OS</title>
 <meta name="robots" content="noindex,nofollow">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <script>if(window.innerWidth>=1100&&!/[?&]view=list/.test(location.search))location.replace("map.html");</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -66,7 +74,7 @@ textarea{min-height:84px;resize:vertical}
 .t-muted{background:#e6e8ec;color:#4b5565;text-decoration:line-through}
 .list{display:flex;flex-direction:column;gap:8px;list-style:none;margin:0;padding:0}
 .row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit;color:inherit;cursor:pointer}
-.row:hover{border-color:#8fa2c4}
+@media (hover:hover){.row:hover{border-color:#8fa2c4}}
 .row-main{display:flex;flex-direction:column;gap:2px;min-width:0}
 .row-title{font-weight:600;overflow-wrap:anywhere}
 .row-sub{font-size:14px;color:var(--muted);overflow-wrap:anywhere}
@@ -97,11 +105,11 @@ th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05
 .note time{color:var(--muted);font-size:12px;display:block}
 .overlay{position:fixed;inset:0;z-index:40;background:rgba(13,27,51,.55);display:none;align-items:flex-end;justify-content:center}
 .overlay.on{display:flex}
-.sheet{background:var(--bg);width:100%;max-width:860px;max-height:92%;overflow-y:auto;border-radius:14px 14px 0 0;padding:16px;display:flex;flex-direction:column;gap:12px}
-.sheet-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.sheet{background:var(--bg);width:100%;max-width:860px;max-height:92%;max-height:92dvh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;border-radius:14px 14px 0 0;padding:16px;padding-bottom:max(16px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:12px}
+.sheet-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;position:sticky;top:0;z-index:2;background:var(--bg);margin:-16px -16px 0;padding:14px 16px 10px;border-radius:14px 14px 0 0;box-shadow:0 1px 0 var(--line)}
 .facts{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px}
 .facts li{font-size:13px;background:#fff;border:1px solid var(--line);border-radius:6px;padding:3px 8px}
-.toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;font-size:15px;max-width:90%;display:none}
+.toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:60;background:var(--ink);color:#fff;padding:10px 16px;border-radius:8px;font-size:15px;max-width:90%;display:none}
 .toast.on{display:block}
 .fine{font-size:13px;color:var(--muted);max-width:70ch}
 .zrow{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
@@ -120,7 +128,7 @@ th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05
 .ck-tick{flex:none;width:44px;height:44px;border-radius:10px;border:2px solid #6b7a94;background:#fff;color:#fff;font:700 24px/1 var(--body);cursor:pointer;padding:0}
 .ck.done .ck-tick{background:var(--good);border-color:var(--good)}
 .ck-main{display:flex;align-items:flex-start;gap:8px;flex:1;min-width:0;text-align:left;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
-.ck-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.ck-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:4px 8px}
 .ck-note{display:block;font-size:13px;color:var(--ink);background:#fff7dc;border-left:3px solid #d9a400;border-radius:0 6px 6px 0;padding:3px 8px;margin-top:4px;overflow-wrap:anywhere}
 .ck-more{color:var(--muted)}
 .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
@@ -131,9 +139,66 @@ th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05
 .chip{min-height:40px;padding:7px 12px;border-radius:999px;border:1px solid #93a1b8;background:#fff;color:var(--ink);font:600 14px var(--body);cursor:pointer}
 .chip.on{background:var(--brand);border-color:var(--brand);color:#fff}
 .chip.q{border-style:dashed;color:var(--action);font-weight:500}
+.map.tall{height:380px}
+.tabs svg{display:none}
+.how>summary{display:none}
+.bar{padding-top:env(safe-area-inset-top)}
+.bar-in,main{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
+/* touch: no double-tap zoom delay on controls, soft tap flash, date fields that keep to their box on iPhones */
+html{-webkit-tap-highlight-color:rgba(21,86,214,.14)}
+a,button,select,summary,label,input,textarea{touch-action:manipulation}
+input[type=date],input[type=time]{min-width:0}
+@supports (-webkit-touch-callout:none){
+  input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block;text-align:left}
+  input::-webkit-date-and-time-value{text-align:left;min-height:1.45em}
+}
+@media (pointer:coarse){
+  .btn.sm{min-height:44px;padding:8px 12px}
+  .chip{min-height:44px}
+  #me{min-height:40px;font-size:16px}
+  .checks input{width:22px;height:22px}
+}
+@media (max-width:700px),(pointer:coarse){html.locked,html.locked body{overflow:hidden}}
 @media (max-width:560px){.zrow{flex-wrap:wrap}.zrow .zbtns{flex-basis:100%;max-width:none;justify-content:flex-start;padding-left:22px}}
-@media (max-width:480px){.tabs a{padding:12px 7px 10px;font-size:14px;letter-spacing:.02em}}
 @media (max-width:420px){.bar-row{grid-template-columns:118px 1fr 40px}}
+/* phones: one-line top bar, the five sections as a bar along the bottom where a thumb reaches, instructions folded away */
+@media (max-width:700px){
+  body{padding-bottom:calc(60px + env(safe-area-inset-bottom))}
+  .bar-in{padding:7px max(12px,env(safe-area-inset-right)) 7px max(12px,env(safe-area-inset-left));gap:6px 8px;flex-wrap:wrap}
+  .bar-in>div:first-child{flex:none}
+  .brand-name{font-size:20px}
+  .brand-sub{font-size:11px;letter-spacing:.1em;margin-left:6px}
+  .bar-right{display:contents}
+  .me-lab{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  #me{order:2;flex:1 1 76px;min-width:76px;max-width:max-content;min-height:40px;font-size:16px;padding:4px 8px}
+  .conn{order:9;flex-basis:100%;text-align:center;border-radius:6px;padding:5px 9px}
+  .conn.live{order:1;flex-basis:auto;margin-left:auto;border-radius:999px;padding:4px 9px;font-size:0}
+  .conn.live::before{content:'Live';font-size:12px}
+  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:30;max-width:none;margin:0;gap:0;overflow:visible;background:var(--brand);padding:0 max(4px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px,env(safe-area-inset-left));box-shadow:0 -1px 0 rgba(255,255,255,.14),0 -6px 18px rgba(13,27,51,.22)}
+  .tabs a{flex:1 1 0;min-width:0;min-height:58px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px 2px 5px;font-size:12px;letter-spacing:.01em;border-bottom:0;border-top:3px solid transparent;opacity:.72}
+  .tabs a.on{opacity:1;border-top-color:#fff;border-bottom-color:transparent;background:rgba(255,255,255,.1)}
+  .tabs svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+  main{padding-top:12px;padding-bottom:24px;padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+  .view{gap:12px}
+  h1{font-size:21px}
+  .card{padding:12px}
+  .zlist{max-height:none;overflow:visible}
+  .map.tall{height:300px}
+  .toast{bottom:calc(72px + env(safe-area-inset-bottom));width:max-content}
+  .how>summary{display:inline-flex;align-items:center;gap:6px;min-height:36px;cursor:pointer;list-style:none;color:var(--action);font-size:14px;font-weight:600}
+  .how>summary::-webkit-details-marker{display:none}
+  .how>summary::after{content:'';width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg);margin:-4px 0 0 2px}
+  .how[open]>summary::after{transform:rotate(-135deg);margin-top:4px}
+  .how[open]>summary{margin-bottom:4px}
+  .acct{padding-bottom:14px!important}
+}
+@media (max-width:480px){
+  .grid>.wide{grid-column:1/-1}
+  #add-form .grid{grid-template-columns:1fr}
+  .ck-panel .grid{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+  .ck-panel .grid label:first-child{grid-column:1/-1}
+}
+@media (max-width:350px){.brand-sub{display:none}.tabs a{font-size:11px}}
 .gate{position:fixed;inset:0;z-index:100000;background:#eef1f5;display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
 .gate[hidden]{display:none}
 .gate-card{width:100%;max-width:360px;text-align:left;box-sizing:border-box;background:#fff;border:1px solid #d3dae5;border-radius:14px;padding:26px 24px 22px;box-shadow:0 10px 30px rgba(13,27,51,.10)}
@@ -150,6 +215,7 @@ th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05
 .gate-link{display:block;margin:14px auto 0;padding:6px;font:inherit;font-size:14px;color:#1556d6;background:none;border:0;text-decoration:underline;cursor:pointer}
 .acct{font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .acct button,.acct a{font:inherit;font-size:13px;color:var(--action);background:none;border:0;padding:4px 0;text-decoration:underline;cursor:pointer}
+@media (pointer:coarse){.acct button,.acct a{padding:11px 0}}
 </style>
 </head>
 <body>
@@ -179,11 +245,11 @@ setTimeout(function(){if(!window.BF_AUTH_LOADED){var m=document.getElementById('
     </div>
   </div>
   <nav class="tabs" aria-label="Sections">
-    <a href="#routes" data-view="routes">Routes</a>
-    <a href="#check" data-view="check">Checklists</a>
-    <a href="#pipeline" data-view="pipeline">Master list</a>
-    <a href="#leads" data-view="leads">Sites</a>
-    <a href="#add-site" data-view="add-site">Add site</a>
+    <a href="#routes" data-view="routes"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="6" cy="18" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 18h7a3.25 3.25 0 000-6.5H9A3.25 3.25 0 019 5h7"/></svg><span>Routes</span></a>
+    <a href="#check" data-view="check"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6.5l1.8 1.8L9 5M12 7h8M4 16.5l1.8 1.8L9 15M12 17h8"/></svg><span>Checklists</span></a>
+    <a href="#pipeline" data-view="pipeline"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg><span>Master list</span></a>
+    <a href="#leads" data-view="leads"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21s7-6.2 7-11.5a7 7 0 00-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>Sites</span></a>
+    <a href="#add-site" data-view="add-site"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Add site</span></a>
   </nav>
 </header>
 
@@ -192,9 +258,9 @@ setTimeout(function(){if(!window.BF_AUTH_LOADED){var m=document.getElementById('
     <h1>Routes</h1>
     <div class="card">
       <h2>Numbered routes</h2>
-      <p class="lede">Every unvisited job site is split into numbered routes, each an area one salesman can finish in a day. Press Claim on the route you are taking. It becomes your checklist, and everyone on the team sees it is yours. The routes with the most jobs finishing soon, or the biggest jobs, are numbered first. The rest run from nearest to farthest.</p>
+      <details class="how"><summary>How this works</summary><p class="lede">Every unvisited job site is split into numbered routes, each an area one salesman can finish in a day. Press Claim on the route you are taking. It becomes your checklist, and everyone on the team sees it is yours. The routes with the most jobs finishing soon, or the biggest jobs, are numbered first. The rest run from nearest to farthest.</p></details>
       <div class="count" id="zn-sum"></div>
-      <canvas class="map" id="zn-map" style="height:380px" hidden role="img" aria-label="Sketch of the numbered routes. H is home base; each numbered outline is one route."></canvas>
+      <canvas class="map tall" id="zn-map" hidden role="img" aria-label="Sketch of the numbered routes. H is home base; each numbered outline is one route."></canvas>
       <div class="list zlist" id="zn-list"></div>
       <p class="fine">Splitting again redraws every route from the sites nobody has visited yet, starting and ending at home base, with the fewest total miles. It uses the hours, minutes per stop and site types set under Plan a single day below. A stop within about 500 feet of the one before it counts as the same plaza: no drive between them and 4 minutes there instead of a full stop. Routes already claimed keep their stops.</p>
       <div class="btns"><button class="btn" id="zn-make" type="button">Split into numbered routes</button></div>
@@ -232,13 +298,13 @@ setTimeout(function(){if(!window.BF_AUTH_LOADED){var m=document.getElementById('
     <h1>Route checklists</h1>
     <div class="card">
       <h2>Claimed routes</h2>
-      <p class="lede">A route becomes yours when you press Claim on it in the numbered routes list on the Routes tab. Everyone on the team sees who has which route and how far along it is.</p>
+      <details class="how"><summary>How this works</summary><p class="lede">A route becomes yours when you press Claim on it in the numbered routes list on the Routes tab. Everyone on the team sees who has which route and how far along it is.</p></details>
       <label class="f" for="ck-who">Show<select id="ck-who"></select></label>
       <div class="list" id="ck-claims"></div>
     </div>
     <div class="card">
       <h2>Follow-ups and walkthroughs</h2>
-      <p class="lede">Every follow-up date and walkthrough set on a stop, soonest first. Set them by tapping a stop on a checklist. It follows the Show choice above.</p>
+      <details class="how"><summary>How this works</summary><p class="lede">Every follow-up date and walkthrough set on a stop, soonest first. Set them by tapping a stop on a checklist. It follows the Show choice above.</p></details>
       <div class="list" id="ck-agenda"></div>
     </div>
     <div class="card" id="ck-open" hidden></div>
@@ -247,7 +313,7 @@ setTimeout(function(){if(!window.BF_AUTH_LOADED){var m=document.getElementById('
   <section class="view" id="v-leads">
     <h1>Job sites</h1>
     <div class="grid">
-      <label class="f" for="ld-q">Search<input type="search" id="ld-q" placeholder="Name, street, owner, contractor" autocomplete="off"></label>
+      <label class="f wide" for="ld-q">Search<input type="search" id="ld-q" placeholder="Name, street, owner, contractor" autocomplete="off" enterkeyhint="search"></label>
       <label class="f" for="ld-stage">Stage<select id="ld-stage"></select></label>
       <label class="f" for="ld-kind">Type<select id="ld-kind"></select></label>
       <label class="f" for="ld-town">Town<select id="ld-town"><option value="">All towns</option></select></label>
@@ -269,9 +335,9 @@ setTimeout(function(){if(!window.BF_AUTH_LOADED){var m=document.getElementById('
     <h1>Master list</h1>
     <div class="card">
       <h2>Every lead being worked</h2>
-      <p class="lede">One list for the whole team: every stop anyone has ticked, noted or moved along, whichever route it is on. Tap a lead for its full details and history.</p>
+      <details class="how"><summary>How this works</summary><p class="lede">One list for the whole team: every stop anyone has ticked, noted or moved along, whichever route it is on. Tap a lead for its full details and history.</p></details>
       <div class="grid">
-        <label class="f" for="ms-q">Search<input type="search" id="ms-q" placeholder="Name, street, contractor, contact, note" autocomplete="off"></label>
+        <label class="f wide" for="ms-q">Search<input type="search" id="ms-q" placeholder="Name, street, contractor, contact, note" autocomplete="off" enterkeyhint="search"></label>
         <label class="f" for="ms-rep">Salesman<select id="ms-rep"></select></label>
         <label class="f" for="ms-stage">Stage<select id="ms-stage"></select></label>
         <label class="f" for="ms-route">Route<select id="ms-route"></select></label>
@@ -308,12 +374,13 @@ setTimeout(function(){if(!window.BF_AUTH_LOADED){var m=document.getElementById('
         <label class="f" for="ad-sq">Rough size, sq ft<input id="ad-sq" type="number" min="0" step="100" inputmode="numeric"></label>
         <label class="f" for="ad-stage">Stage<select id="ad-stage"></select></label>
         <label class="f" for="ad-gc">Contractor on the sign<input id="ad-gc" maxlength="80" autocomplete="off"></label>
-        <label class="f" for="ad-cn">Contact name<input id="ad-cn" maxlength="60" autocomplete="off"></label>
+        <label class="f" for="ad-cn">Contact name<input id="ad-cn" maxlength="60" autocomplete="off" autocapitalize="words"></label>
         <label class="f" for="ad-ph">Contact phone<input id="ad-ph" type="tel" maxlength="30" autocomplete="off"></label>
         <label class="f" for="ad-ll">Map pin, optional<input id="ad-ll" maxlength="200" autocomplete="off" placeholder="35.1234, -80.8123"></label>
       </div>
+      <div class="btns"><button class="btn sm" type="button" id="ad-here">Use where I am now as the pin</button></div>
       <label class="f" for="ad-note">Notes<textarea id="ad-note" maxlength="600"></textarea></label>
-      <p class="fine">Map pin: in Google Maps, press and hold on the site, then copy the two numbers it shows. Sites without a pin are listed but cannot be placed on an automatic route.</p>
+      <p class="fine">Map pin: standing at the site, press Use where I am now as the pin and allow location when the phone asks. Or in Google Maps, press and hold on the site, then copy the two numbers it shows. Sites without a pin are listed but cannot be placed on an automatic route.</p>
       <div class="btns"><button class="btn primary" type="submit">Add site</button></div>
     </form>
   </section>
@@ -363,6 +430,8 @@ function frontLoad(zs,now){var sc=zs.map(function(z,i){return {z:z,i:i,u:routeUr
 var QUICK=['Nobody on site','Left a card','Met the superintendent','Got the contractor’s contact','Come back later','Site looks finished'];
 var IN_PLAY=['contact','bidlist','walk_sched','walk_done','quoted'];
 function cfgFrom(c){return {reps:(c.reps||[]).slice(0,2).map(String),office:String((c&&c.office)||'').slice(0,30)};}
+/* a phone number as typed, cut down to what a tap-to-call link needs; nothing when it is too short to be a number */
+function telOf(x){var d=String(x||'').replace(/[^0-9+]/g,'');return d.replace(/\D/g,'').length>=7?d:'';}
 function claimId(made,n){return 'c_'+(Math.round(+made)||0)+'_'+(+n);}
 function realNote(n){return !!(n&&n.x)&&!/^(Stage changed from |Follow-up set for |Follow-up cleared\.|Walkthrough set for |Walkthrough date cleared\.)/.test(n.x)&&n.x!=='Added by hand.';}
 /* a walkthrough is kept on the lead as a date with an optional time, like 2026-12-05T10:00 */
@@ -493,7 +562,7 @@ function makeBoard(H){
           +'<div class="grid"><label class="f" for="ck-next">Follow up on<input id="ck-next" type="date" value="'+esc(l.next||'')+'"></label><label class="f" for="ck-wk">Walkthrough date<input id="ck-wk" type="date" value="'+esc(String(l.wk||'').slice(0,10))+'"></label><label class="f" for="ck-wkt">Walkthrough time<input id="ck-wkt" type="time" value="'+esc(String(l.wk||'').slice(11,16))+'"></label></div>'
           +'<label class="f" for="ck-note">Note<textarea id="ck-note" maxlength="600" placeholder="Who you spoke to, what they said, what happens next"></textarea></label>'
           +'<div class="ck-lab">Quick notes (tap to drop into the note)</div><div class="chips" role="group" aria-label="Quick notes">'+QUICK.map(function(q,j){return '<button type="button" class="chip q" data-q="'+j+'">'+esc(q)+'</button>';}).join('')+'</div>'
-          +'<div class="btns"><button class="'+H.sm+' primary" type="button" data-cksave="'+esc(s.id)+'">Save note and dates</button><a class="'+H.sm+'" href="'+esc('https://www.google.com/maps/dir/?api=1&destination='+mapPt(s)+'&travelmode=driving')+'" target="_blank" rel="noopener">Directions</a><button class="'+H.sm+'" type="button" data-open="'+esc(s.id)+'">All details</button></div></div>';
+          +'<div class="btns"><button class="'+H.sm+' primary" type="button" data-cksave="'+esc(s.id)+'">Save note and dates</button><a class="'+H.sm+'" href="'+esc('https://www.google.com/maps/dir/?api=1&destination='+mapPt(s)+'&travelmode=driving')+'" target="_blank" rel="noopener">Directions</a>'+(telOf(l.ph)?'<a class="'+H.sm+'" href="tel:'+esc(telOf(l.ph))+'">Call '+esc(l.cn||'the contact')+'</a>':'')+'<button class="'+H.sm+'" type="button" data-open="'+esc(s.id)+'">All details</button></div></div>';
       }
       return r+'</li>';
     }).join('');
@@ -904,7 +973,11 @@ function renderPipeline(){
 }
 
 /* lead sheet */
-function closeSheet(){$('#overlay').classList.remove('on');openId=null;}
+var sheetHist=false;
+function lockPage(on){document.documentElement.classList.toggle('locked',!!on);}
+/* opening the sheet adds one step to the phone's Back history, so Back closes the sheet instead of leaving the page */
+function closeSheet(fromBack){$('#overlay').classList.remove('on');openId=null;lockPage(false);
+  if(sheetHist){sheetHist=false;if(fromBack!==true){try{if(history.state&&history.state.bfSheet)history.back();}catch(e){}}}}
 function openLead(id){
   var s=BY.get(id);if(!s)return;var l=L(id),st=l.st||'new';openId=id;
   var facts=[KIND[s.k]+(s.sub?' ('+s.sub+')':'')];if(s.u>1&&s.k!=='RM')facts.push(s.u+' homes under construction');if(s.f)facts.push(s.fin?s.x+' It stays on the list for a month after that.':finishIn(s)<0?'Past the typical finish for a job like it (around '+finishText(s)+'), so it is in its last stretch or done':'Expected to finish around '+finishText(s)+' (typical for a job of this kind and size, counted from the permit date)');if(s.sq)facts.push(s.sq.toLocaleString()+' sq ft'+(s.u>1?' in total':''));if(s.c)facts.push(fmtMoney(s.c)+' stated cost');if(s.k==='GO'&&s.x)facts.push(s.x);if(s.d)facts.push((s.k==='FS'?'Added ':'Permit issued ')+fmtD8(s.d));if(s.la)facts.push(Math.round(s.dist*1.3)+' miles from Weddington');var wh=BOARD.where(id);if(wh)facts.push(wh);
@@ -915,14 +988,14 @@ function openLead(id){
   if(s.k==='RM'&&s.x)h+='<p class="row-sub">'+esc(s.x)+'</p>';
   if(s.o)h+=s.k==='GO'?'<p class="row-sub">Office phone: <a href="tel:'+esc(s.o.replace(/[^0-9+]/g,''))+'">'+esc(s.o)+'</a></p>':'<p class="row-sub">'+(s.k==='RM'?'Builder or owner on the permits: ':'Property owner on the permit: ')+esc(s.o)+'</p>';
   if(/^(COM|RES|CAB)-/.test(s.id))h+='<p class="row-sub">Permit number: '+esc(s.id.replace(/^CAB-/,''))+'</p>';
-  h+='<div class="btns"><a class="btn sm" href="'+esc('https://www.google.com/maps/dir/?api=1&destination='+mapPt(s)+'&travelmode=driving')+'" target="_blank" rel="noopener">Directions</a><a class="btn sm" href="'+esc(sat)+'" target="_blank" rel="noopener">Satellite view</a></div>';
+  h+='<div class="btns"><a class="btn sm" href="'+esc('https://www.google.com/maps/dir/?api=1&destination='+mapPt(s)+'&travelmode=driving')+'" target="_blank" rel="noopener">Directions</a><a class="btn sm" href="'+esc(sat)+'" target="_blank" rel="noopener">Satellite view</a>'+(telOf(l.ph)?'<a class="btn sm" href="tel:'+esc(telOf(l.ph))+'">Call '+esc(l.cn||'the contact')+'</a>':'')+(/^[^@\s]+@[^@\s]+$/.test(l.em||'')?'<a class="btn sm" href="mailto:'+esc(l.em)+'">Email</a>':'')+'</div>';
   h+='<div class="card"><div class="grid">'
     +'<label class="f" for="sh-stage">Stage<select id="sh-stage">'+STAGES.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===st?' selected':'')+'>'+esc(x[1])+'</option>';}).join('')+'</select></label>'
     +'<label class="f" for="sh-rep">Assigned to<select id="sh-rep"><option value="">Unassigned</option>'+CFG.reps.map(function(n,i){return '<option value="'+i+'"'+(l.rep===i?' selected':'')+'>'+esc(n)+'</option>';}).join('')+'</select></label>'
     +'<label class="f" for="sh-gc">General contractor or builder<input id="sh-gc" maxlength="80" autocomplete="off" value="'+esc(l.gc||'')+'"></label>'
-    +'<label class="f" for="sh-cn">Contact name<input id="sh-cn" maxlength="60" autocomplete="off" value="'+esc(l.cn||'')+'"></label>'
+    +'<label class="f" for="sh-cn">Contact name<input id="sh-cn" maxlength="60" autocomplete="off" autocapitalize="words" value="'+esc(l.cn||'')+'"></label>'
     +'<label class="f" for="sh-ph">Phone<input id="sh-ph" type="tel" maxlength="30" autocomplete="off" value="'+esc(l.ph||'')+'"></label>'
-    +'<label class="f" for="sh-em">Email<input id="sh-em" type="email" maxlength="80" autocomplete="off" value="'+esc(l.em||'')+'"></label>'
+    +'<label class="f" for="sh-em">Email<input id="sh-em" type="email" inputmode="email" autocapitalize="none" maxlength="80" autocomplete="off" value="'+esc(l.em||'')+'"></label>'
     +'<label class="f" for="sh-next">Follow up on<input id="sh-next" type="date" value="'+esc(l.next||'')+'"></label>'
     +'<label class="f" for="sh-wk">Walkthrough date<input id="sh-wk" type="date" value="'+esc(String(l.wk||'').slice(0,10))+'"></label>'
     +'<label class="f" for="sh-wkt">Walkthrough time<input id="sh-wkt" type="time" value="'+esc(String(l.wk||'').slice(11,16))+'"></label>'
@@ -930,7 +1003,8 @@ function openLead(id){
     +'<div class="btns"><button class="btn primary" type="button" data-sh="save">Save</button></div></div>';
   h+='<div class="card"><h2>Put on a route</h2><div class="grid"><label class="f" for="sh-rt-rep">Salesman<select id="sh-rt-rep">'+CFG.reps.map(function(n,i){return '<option value="'+i+'"'+(String(i)===$('#rt-rep').value?' selected':'')+'>'+esc(n)+'</option>';}).join('')+'</select></label><label class="f" for="sh-rt-date">Day<input id="sh-rt-date" type="date" value="'+esc($('#rt-date').value||todayStr())+'"></label></div><div class="btns"><button class="btn" type="button" data-sh="route">Add to that route</button></div></div>';
   h+='<div class="card"><h2>History</h2>'+(notes.length?notes.map(function(n){return '<div class="note"><time>'+esc(fmtWhen(n.t))+' · '+esc(n.by||'')+'</time>'+esc(n.x)+'</div>';}).join(''):'<p class="row-sub">No notes yet.</p>')+'</div>';
-  $('#sheet').innerHTML=h;$('#overlay').classList.add('on');$('#sheet').scrollTop=0;
+  $('#sheet').innerHTML=h;$('#overlay').classList.add('on');$('#sheet').scrollTop=0;lockPage(true);
+  if(!sheetHist){try{history.pushState({bfSheet:1},'');sheetHist=true;}catch(e){}}
 }
 function sheetClick(e){
   var t=e.target.closest('[data-sh]');if(!t||!openId)return;var id=openId,l=L(id),act=t.dataset.sh;
@@ -1000,9 +1074,21 @@ function wire(){
   $('#sheet').addEventListener('click',sheetClick);
   $('#overlay').addEventListener('click',function(e){if(e.target===this)closeSheet();});
   document.addEventListener('keydown',function(e){if(e.key==='Escape'&&openId)closeSheet();});
+  window.addEventListener('popstate',function(){if(openId&&sheetHist){sheetHist=false;closeSheet(true);}});
+  /* instructions are folded on phones and always open on wider screens */
+  var wideQ=window.matchMedia?window.matchMedia('(min-width:701px)'):null;
+  function unfold(){if(wideQ&&wideQ.matches)document.querySelectorAll('details.how').forEach(function(d){d.open=true;});}
+  unfold();if(wideQ){if(wideQ.addEventListener)wideQ.addEventListener('change',unfold);else if(wideQ.addListener)wideQ.addListener(unfold);}
+  $('#ad-here').addEventListener('click',function(){var b=this,lab=b.textContent;
+    if(!navigator.geolocation){toast('This browser does not share its location. Type the pin in instead.');return;}
+    b.disabled=true;b.textContent='Finding where you are…';
+    function back(){b.disabled=false;b.textContent=lab;}
+    try{navigator.geolocation.getCurrentPosition(function(p){back();$('#ad-ll').value=p.coords.latitude.toFixed(5)+', '+p.coords.longitude.toFixed(5);var ft=Math.round((p.coords.accuracy||0)*3.28/50)*50;toast('Pin set to where you are now'+(ft>300?', give or take about '+ft.toLocaleString()+' feet':'')+'.');},
+      function(e){back();toast(e&&e.code===1?'Location is switched off for this page. Allow it in the browser, or type the pin in.':'Could not find your location. Try again outdoors, or type the pin in.');},{enableHighAccuracy:true,timeout:15000,maximumAge:30000});}
+    catch(e){back();toast('Location is not available here. Type the pin in instead.');}});
   $('#add-form').addEventListener('submit',addSite);
   $('#cf-save').addEventListener('click',function(){var a=$('#cf-r0').value.trim()||'Salesman 1',b=$('#cf-r1').value.trim()||'Salesman 2';CFG=Object.assign({},CFG,{reps:[a,b],office:$('#cf-o').value.trim().slice(0,30)});saveCfg();toast('Names saved.');});
-  window.addEventListener('resize',function(){clearTimeout(wire.tm);wire.tm=setTimeout(renderRoutes,200);});
+  var lastW=window.innerWidth;window.addEventListener('resize',function(){if(window.innerWidth===lastW)return;lastW=window.innerWidth;clearTimeout(wire.tm);wire.tm=setTimeout(renderRoutes,200);});
 }
 
 var ZDOC=null,ACCT=null;

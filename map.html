@@ -2,9 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b2a6f">
+<meta name="format-detection" content="telephone=no">
 <title>Bluefox Sales OS map</title>
 <meta name="robots" content="noindex,nofollow">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sales OS">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
 <script>if(window.innerWidth<760&&!/[?&]view=map/.test(location.search))location.replace("index.html");</script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -68,7 +76,7 @@ textarea{min-height:76px;resize:vertical}
 .t-muted{background:#e6e8ec;color:#4b5565;text-decoration:line-through}
 .list{display:flex;flex-direction:column;gap:6px;list-style:none;margin:0;padding:0}
 .row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:9px 10px;font:inherit;color:inherit;cursor:pointer}
-.row:hover{border-color:#8fa2c4}
+@media (hover:hover){.row:hover{border-color:#8fa2c4}}
 .row-main{display:flex;flex-direction:column;gap:1px;min-width:0}
 .row-title{font-weight:600;overflow-wrap:anywhere}
 .row-sub{font-size:13.5px;color:var(--muted);overflow-wrap:anywhere}
@@ -118,7 +126,7 @@ th{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.
 .ck-tick{flex:none;width:34px;height:34px;border-radius:8px;border:2px solid #6b7a94;background:#fff;color:#fff;font:700 19px/1 var(--body);cursor:pointer;padding:0}
 .ck.done .ck-tick{background:var(--good);border-color:var(--good)}
 .ck-main{display:flex;align-items:flex-start;gap:6px;flex:1;min-width:0;text-align:left;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
-.ck-head{display:flex;align-items:flex-start;justify-content:space-between;gap:6px}
+.ck-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:3px 6px}
 .ck-note{display:block;font-size:12.5px;color:var(--ink);background:#fff7dc;border-left:3px solid #d9a400;border-radius:0 6px 6px 0;padding:3px 7px;margin-top:3px;overflow-wrap:anywhere}
 .ck-more{color:var(--muted)}
 .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:3px}
@@ -133,10 +141,44 @@ th{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.
 .zone-ico{background:#fff;border:2px solid #0d1b33;border-radius:6px;font:700 12px/16px Arial,sans-serif;text-align:center;color:#0d1b33;box-shadow:0 1px 4px rgba(0,0,0,.4);cursor:pointer;overflow:hidden}
 .num-ico{background:#0d1b33;color:#fff;border:2px solid #fff;border-radius:50%;font:700 12px/20px Arial,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 .home-ico{background:#0f6b43;color:#fff;border:2px solid #fff;border-radius:4px;font:700 12px/18px Arial,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+/* touch screens: no double-tap zoom delay on controls, date fields that keep to their box on iPhones and iPads, finger-size controls */
+html{-webkit-tap-highlight-color:rgba(21,86,214,.14)}
+a,button,select,summary,label,input,textarea{touch-action:manipulation}
+input[type=date],input[type=time]{min-width:0}
+@supports (-webkit-touch-callout:none){
+  input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block;text-align:left}
+  input::-webkit-date-and-time-value{text-align:left;min-height:1.45em}
+}
+@media (pointer:coarse){
+  input:not([type=checkbox]):not([type=radio]):not([type=file]),select,textarea{font-size:16px;min-height:44px}
+  #me{min-height:38px}
+  .btn{min-height:44px}
+  .chip{min-height:42px;font-size:14px;padding:6px 12px}
+  .ck-tick{width:42px;height:42px;font-size:22px}
+  .x{min-height:40px;padding:4px 12px}
+  .tabs button{padding:14px 6px 12px}
+  .check input{width:22px;height:22px}
+}
+/* phones and upright tablets: map on top, working panel underneath, site details as a full screen */
 @media (max-width:860px){
+  .app{height:100vh;height:100dvh}
   .body{flex-direction:column}
-  .mapwrap{order:-1;flex:none;height:48vh}
+  .mapwrap{order:-1;flex:none;height:44vh;height:44dvh}
   .side{width:100%;flex:1;border-right:0}
+  .bar{padding:6px max(12px,env(safe-area-inset-right)) 6px max(12px,env(safe-area-inset-left));padding-top:max(6px,env(safe-area-inset-top))}
+  .tabs{overflow-x:auto}
+  .panel{padding:12px max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+  .zlist{max-height:none;overflow:visible}
+  .drawer{position:fixed;top:0;left:0;right:0;bottom:0;width:auto;z-index:2000;border-left:0;box-shadow:none;overscroll-behavior:contain;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+  .drawer .head{position:sticky;top:-14px;z-index:2;background:var(--bg);margin:-14px -14px 0;padding:14px 14px 8px;box-shadow:0 1px 0 var(--line)}
+  .toast{bottom:calc(18px + env(safe-area-inset-bottom))}
+}
+@media (max-width:560px){
+  .bar{flex-wrap:nowrap;gap:8px}
+  .brand-name{font-size:20px}
+  .brand-sub,.bar-right label{display:none}
+  .bar-right{flex-wrap:nowrap;min-width:0}
+  .conn{min-width:0;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 }
 
 .leaflet-control-layers label{display:block;font-weight:400;font-size:13px;margin:2px 0}
@@ -157,6 +199,7 @@ th{font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.
 .gate-link{display:block;margin:14px auto 0;padding:6px;font:inherit;font-size:14px;color:#1556d6;background:none;border:0;text-decoration:underline;cursor:pointer}
 .acct{font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .acct button,.acct a{font:inherit;font-size:13px;color:var(--action);background:none;border:0;padding:4px 0;text-decoration:underline;cursor:pointer}
+@media (pointer:coarse){.acct button,.acct a{padding:11px 0}}
 </style>
 </head>
 <body>
@@ -374,6 +417,8 @@ function frontLoad(zs,now){var sc=zs.map(function(z,i){return {z:z,i:i,u:routeUr
 var QUICK=['Nobody on site','Left a card','Met the superintendent','Got the contractor’s contact','Come back later','Site looks finished'];
 var IN_PLAY=['contact','bidlist','walk_sched','walk_done','quoted'];
 function cfgFrom(c){return {reps:(c.reps||[]).slice(0,2).map(String),office:String((c&&c.office)||'').slice(0,30)};}
+/* a phone number as typed, cut down to what a tap-to-call link needs; nothing when it is too short to be a number */
+function telOf(x){var d=String(x||'').replace(/[^0-9+]/g,'');return d.replace(/\D/g,'').length>=7?d:'';}
 function claimId(made,n){return 'c_'+(Math.round(+made)||0)+'_'+(+n);}
 function realNote(n){return !!(n&&n.x)&&!/^(Stage changed from |Follow-up set for |Follow-up cleared\.|Walkthrough set for |Walkthrough date cleared\.)/.test(n.x)&&n.x!=='Added by hand.';}
 /* a walkthrough is kept on the lead as a date with an optional time, like 2026-12-05T10:00 */
@@ -504,7 +549,7 @@ function makeBoard(H){
           +'<div class="grid"><label class="f" for="ck-next">Follow up on<input id="ck-next" type="date" value="'+esc(l.next||'')+'"></label><label class="f" for="ck-wk">Walkthrough date<input id="ck-wk" type="date" value="'+esc(String(l.wk||'').slice(0,10))+'"></label><label class="f" for="ck-wkt">Walkthrough time<input id="ck-wkt" type="time" value="'+esc(String(l.wk||'').slice(11,16))+'"></label></div>'
           +'<label class="f" for="ck-note">Note<textarea id="ck-note" maxlength="600" placeholder="Who you spoke to, what they said, what happens next"></textarea></label>'
           +'<div class="ck-lab">Quick notes (tap to drop into the note)</div><div class="chips" role="group" aria-label="Quick notes">'+QUICK.map(function(q,j){return '<button type="button" class="chip q" data-q="'+j+'">'+esc(q)+'</button>';}).join('')+'</div>'
-          +'<div class="btns"><button class="'+H.sm+' primary" type="button" data-cksave="'+esc(s.id)+'">Save note and dates</button><a class="'+H.sm+'" href="'+esc('https://www.google.com/maps/dir/?api=1&destination='+mapPt(s)+'&travelmode=driving')+'" target="_blank" rel="noopener">Directions</a><button class="'+H.sm+'" type="button" data-open="'+esc(s.id)+'">All details</button></div></div>';
+          +'<div class="btns"><button class="'+H.sm+' primary" type="button" data-cksave="'+esc(s.id)+'">Save note and dates</button><a class="'+H.sm+'" href="'+esc('https://www.google.com/maps/dir/?api=1&destination='+mapPt(s)+'&travelmode=driving')+'" target="_blank" rel="noopener">Directions</a>'+(telOf(l.ph)?'<a class="'+H.sm+'" href="tel:'+esc(telOf(l.ph))+'">Call '+esc(l.cn||'the contact')+'</a>':'')+'<button class="'+H.sm+'" type="button" data-open="'+esc(s.id)+'">All details</button></div></div>';
       }
       return r+'</li>';
     }).join('');
