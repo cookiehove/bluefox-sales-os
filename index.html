@@ -432,7 +432,7 @@ function whoIs(email){
 function dayText(ms){var d=new Date(ms);return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]+' '+d.getDate();}
 /* One stop per complex. Apartment and other multi-building jobs get a permit per building, but there is one contractor and one site office,
    so buildings of the same job that sit together count as a single stop. The stop keeps the lead of the building that was worked last. */
-var GROUP_RE=/\(MF\)|\b(?:building|bldg)\.?\s*#?\s*\d+|clubhouse|amenity|cabana|leasing (?:office|center)/i,GROUP_RE2=/\b(?:Building|BUILDING|Bldg|BLDG)\.?\s+[A-H]\b/,GROUP_MI=0.15,GROUP_FAR=0.35;
+var GROUP_RE=/\(MF(?:-\w+)?\)|\b(?:building|bldg)\.?\s*#?\s*\d+|clubhouse|amenity|cabana|leasing (?:office|center)/i,GROUP_RE2=/\b(?:Building|BUILDING|Bldg|BLDG)\.?\s+[A-H]\b/,GROUP_MI=0.15,GROUP_FAR=0.35;
 function grpCore(n){return (String(n||'').replace(/\([^)]*\)?/g,' ').replace(/\b(?:building|bldg)\b.*$/i,' ').replace(/(?:clubhouse|amenity|cabana|leasing).*$/i,' ').replace(/[^A-Za-z0-9 ]+/g,' ').trim().toLowerCase().split(/\s+/)[0])||'';}
 function grpClusters(raw){
   var c=raw.filter(function(s){return s.la&&(s.k==='CN'||s.k==='CS'||s.k==='CA')&&(GROUP_RE.test(s.n)||GROUP_RE2.test(s.n));});
@@ -444,25 +444,39 @@ function grpClusters(raw){
   Object.keys(g).forEach(function(k){if(g[k].length>1)out.push(g[k].sort(function(x,y){return String(x.d).localeCompare(String(y.d))||String(x.id).localeCompare(String(y.id));}));});
   return out.sort(function(x,y){return String(x[0].id).localeCompare(String(y[0].id));});
 }
+/* the job's own name out of one permit name: the building label, tags in brackets and words like Clubhouse or Garage are dropped; nothing left means the permit carries no project name */
+function grpPhrase(n){
+  var x=String(n||'').replace(/\([^)]*\)?/g,' ').replace(/^\s*project\s*#?\s*:?\s*\d+/i,' ').replace(/\b(?:building|bldg)\b\.?\s*#?\s*(?:\d+(?:\.\w+)?[a-z]?\b|[A-Za-z]\b)?/gi,' ').replace(/\s+/g,' ').replace(/^[\s\-–,\/#.:&]+|[\s\-–,\/#.:&]+$/g,'');
+  var rest=x.replace(/\b(?:clubhouse|amenity|center|cabana|leasing|office|garage|parking|deck|pool|mail|kiosk|maintenance|storage|levels?|units?|floors?|core|shell|and|retail|space|phase|new|the|[ivx]+|\w{1,2}|\d+)\b/gi,'').replace(/[^A-Za-z0-9]/g,'');
+  return rest.length>=4?x:'';
+}
 function grpName(ms,rep){
-  var COMPANY=/construct|builder|building group|contract|\binc\b|\bllc\b|\bll$|corp|electric|company|\bco\b|group|homes|&/i;
-  var names=ms.map(function(m){return String(m.n||'').replace(/^\s*\((?:MF|HR)\)\s*/i,'');});
-  function nz(w){return w.toLowerCase().replace(/[^a-z0-9]/g,'');}
-  var w=names[0].split(/\s+/),k=w.length;
-  names.forEach(function(x){var v=x.split(/\s+/),i=0;while(i<k&&i<v.length&&nz(v[i])===nz(w[i]))i++;k=i;});
-  var base=w.slice(0,k).join(' ').replace(/\b(?:building|bldg)\b.*$/i,'').replace(/\([^)]*$/,'').replace(/[\s\-–,\/#.]+$/,'');
-  if(base.replace(/[^A-Za-z0-9]/g,'').length>=4)return base;
-  var cnt={},best='';
-  ms.forEach(function(m){(String(m.n||'').match(/\(([^)]+)\)/g)||[]).forEach(function(p){p=p.slice(1,-1).trim();if(/^(MF|HR)$/i.test(p)||COMPANY.test(p)||p.length<3)return;var key=p.toLowerCase();cnt[key]=(cnt[key]||0)+1;if(!best||cnt[key]>cnt[best])best=key;});});
-  if(!best){var cc={};ms.forEach(function(m){var x=grpCore(m.n);if(x){cc[x]=(cc[x]||0)+1;if(!best||cc[x]>cc[best])best=x;}});}
-  if(best)return best.replace(/\b[a-z]/g,function(ch){return ch.toUpperCase();});
-  return 'Buildings at '+String(rep.a||'').replace(/\s+\d{5}$/,'');
+  function key(x){return x.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
+  var ph=ms.map(function(m){return grpPhrase(m.n);}),cnt={},first={},best='';
+  ph.forEach(function(x){if(!x)return;var k=key(x);cnt[k]=(cnt[k]||0)+1;if(!first[k])first[k]=x;if(!best||cnt[k]>cnt[best])best=k;});
+  var name='';
+  if(best&&cnt[best]>1)name=first[best];
+  else if(best){ /* every permit words it differently: keep what they all start with */
+    var all=ph.filter(Boolean),w=all[0].split(' '),k=w.length;
+    if(all.length===ph.length){all.forEach(function(x){var v=x.split(' '),i=0;while(i<k&&i<v.length&&key(v[i])===key(w[i]))i++;k=i;});name=grpPhrase(w.slice(0,k).join(' '));}
+  }
+  if(!name){
+    var st=String(rep.a||'').replace(/^\s*\d+\S*\s+/,''),tw=String(rep.town||'');if(tw&&st.slice(-tw.length-1)===' '+tw)st=st.slice(0,-tw.length-1);
+    name=(ms.some(function(m){return /^\s*\(MF/i.test(m.n);})?'Apartments on ':'Site on ')+(st||rep.a||'');
+  }
+  /* the name in brackets on the permits is nearly always the contractor: keep it beside the job name */
+  var pc={},pf={},pb='';
+  ms.forEach(function(m){(String(m.n||'').match(/\(([^)]+)\)/g)||[]).forEach(function(p){p=p.slice(1,-1).trim();if(/^(?:MF|HR)(?:-\w+)?$/i.test(p)||p.length<2)return;var k=key(p);pc[k]=(pc[k]||0)+1;if(!pf[k]||p.length>pf[k].length)pf[k]=p;if(!pb||pc[k]>pc[pb]||(pc[k]===pc[pb]&&p.length>pf[pb].length))pb=k;});});
+  if(pb&&key(name).indexOf(pb)<0){var who=pf[pb];if(who===who.toUpperCase()&&who.indexOf(' ')>0)who=who.replace(/[A-Z]{3,}/g,function(x){return x[0]+x.slice(1).toLowerCase();});name+=' · '+who;}
+  return name;
 }
 function mergeStop(ms,rep){
   var o={},k;for(k in rep)o[k]=rep[k];
-  var sq=0,c=0,d='',f='',fin=true;
-  ms.forEach(function(m){sq+=m.sq||0;c+=m.c||0;if(m.d&&(!d||m.d<d))d=m.d;if(!m.fin){fin=false;if(m.f&&(!f||m.f<f))f=m.f;}});
-  o.n=grpName(ms,rep)+' ('+ms.length+' buildings)';o.sq=sq;o.c=c;o.d=d||rep.d;o.fin=fin;if(!fin)o.f=f||rep.f;o.u=1;o.parts=ms;
+  var sq=0,c=0,d='',f='',fin=true,ad={},na=0;
+  ms.forEach(function(m){sq+=m.sq||0;c+=m.c||0;if(m.d&&(!d||m.d<d))d=m.d;if(!m.fin){fin=false;if(m.f&&(!f||m.f<f))f=m.f;}if(!ad[m.a]){ad[m.a]=1;na++;}});
+  o.unit=na>1?'buildings':'permits'; /* several permits at one address are floors or parts of a single building */
+  o.n=grpName(ms,rep)+' ('+ms.length+' '+o.unit+')';o.sq=sq;o.c=c;o.d=d||rep.d;o.fin=fin;if(!fin)o.f=f||rep.f;o.u=1;o.parts=ms;
+  o.more=ms.map(function(m){return m.n+' '+m.a;}).join(' ');
   return o;
 }
 function groupSites(raw,leads){
@@ -483,7 +497,7 @@ function groupNotes(s,leadOf){
   s.parts.forEach(function(m){if(m.id===s.id)return;((leadOf(m.id)||{}).notes||[]).forEach(function(n){if(!realNote(n))return;var k=(n.by||'')+'|'+n.x;if(seen[k])return;seen[k]=1;own.push(n);});});
   return own.sort(function(a,b){return (a.t||0)-(b.t||0);});
 }
-function partsHtml(s,esc){return '<details style="margin:6px 0 10px"><summary style="cursor:pointer">The '+s.parts.length+' buildings in this stop</summary><ul class="facts">'+s.parts.map(function(m){return '<li>'+esc(m.n)+', '+esc(m.a)+'</li>';}).join('')+'</ul></details>';}
+function partsHtml(s,esc){return '<details style="margin:6px 0 10px"><summary style="cursor:pointer">The '+s.parts.length+' '+(s.unit||'buildings')+' in this stop</summary><ul class="facts">'+s.parts.map(function(m){return '<li>'+esc(m.n)+', '+esc(m.a)+'</li>';}).join('')+'</ul></details>';}
 /* Jobs this big are not won by walking up to the site. They stay off the routes unless the box is ticked, to be worked through the contractor's office. */
 var BIG_JOB=4e6;
 function bigJob(s){return !!(s&&s.k&&s.k[0]==='C'&&s.c>=BIG_JOB);}
@@ -532,7 +546,7 @@ function rulesText(sites,leadOf){
   var g=0,nb=0,big=0,now=Date.now(),t=[];
   sites.forEach(function(s){if(s.parts){g++;nb+=s.parts.length;}if(bigJob(s)&&((leadOf(s.id)||{}).st||'new')==='new')big++;});
   var bl=backList(sites,leadOf),due=0,next=0;bl.forEach(function(b){if(b.due<=now)due++;else if(!next||b.due<next)next=b.due;});
-  if(g)t.push(g+(g===1?' multi-building complex counts as one stop':' multi-building complexes count as one stop each')+' ('+nb+' buildings in all).');
+  if(g)t.push(g+(g===1?' multi-building complex counts as one stop':' multi-building complexes count as one stop each')+' ('+nb+' separate permits in all).');
   if(big)t.push(big+' unvisited commercial '+(big===1?'job':'jobs')+' over $4 million '+(big===1?'stays':'stay')+' off the routes unless that box is ticked. Work '+(big===1?'it':'them')+' through the contractor’s office.');
   if(bl.length)t.push(bl.length+(bl.length===1?' site is':' sites are')+' waiting for a second visit because nobody was there or work had not started. '+(due?due+(due===1?' is due now and goes':' are due now and go')+' back onto the routes the next time they are split.':'The first is due '+dayText(next)+'. Each goes back onto the routes the first time they are split after its date.'));
   return t.join(' ');
@@ -1069,7 +1083,7 @@ function filtered(){
     if(kd==='COM'){if(s.k[0]!=='C')return false;}else if(kd==='RES'){if(s.k[0]!=='R')return false;}else if(kd&&s.k!==kd)return false;
     if(tw&&s.town!==tw)return false;
     if(rp==='none'){if(l.rep!==null&&l.rep!==undefined)return false;}else if(rp!==''&&String(l.rep)!==rp)return false;
-    if(q){var hay=(s.n+' '+s.a+' '+s.o+' '+s.z+' '+s.id+' '+(l.gc||'')+' '+(l.cn||'')).toLowerCase();if(hay.indexOf(q)<0)return false;}
+    if(q){var hay=(s.n+' '+s.a+' '+(s.more||'')+' '+s.o+' '+s.z+' '+s.id+' '+(l.gc||'')+' '+(l.cn||'')).toLowerCase();if(hay.indexOf(q)<0)return false;}
     return true;
   });
   if(sort==='near')arr.sort(function(a,b){return a.dist-b.dist;});
@@ -1268,7 +1282,7 @@ function closeSheet(fromBack){$('#overlay').classList.remove('on');openId=null;l
   if(sheetHist){sheetHist=false;if(fromBack!==true){try{if(history.state&&history.state.bfSheet)history.back();}catch(e){}}}}
 function openLead(id){
   var s=BY.get(id);if(!s)return;var l=L(id),st=l.st||'new';openId=id;
-  var facts=[KIND[s.k]+(s.sub?' ('+s.sub+')':'')];if(s.parts)facts.push('One stop for '+s.parts.length+' buildings on the same site, with one contractor');if(bigJob(s))facts.push('Over $4 million, so it is kept off the walk-up routes. Best worked through the contractor’s office');var bk=backInfo(s,l,s.parts?groupNotes(s,L):null);if(bk)facts.push('Waiting for a second visit because '+bk.why+'. '+(bk.due<=Date.now()?'It is due now and':'From '+dayText(bk.due)+' it')+' goes back onto a route the next time the routes are split');if(s.u>1&&s.k!=='RM')facts.push(s.u+' homes under construction');if(s.f)facts.push(s.fin?s.x+' It stays on the list for a month after that.':finishIn(s)<0?'Past the typical finish for a job like it (around '+finishText(s)+'), so it is in its last stretch or done':'Expected to finish around '+finishText(s)+' (typical for a job of this kind and size, counted from the permit date)');if(s.sq)facts.push(s.sq.toLocaleString()+' sq ft'+(s.u>1?' in total':''));if(s.c)facts.push(fmtMoney(s.c)+' stated cost');if(s.k==='GO'&&s.x)facts.push(s.x);if(s.d)facts.push((s.k==='FS'?'Added ':'Permit issued ')+fmtD8(s.d));if(s.la)facts.push(Math.round(s.dist*1.3)+' miles from Weddington');var wh=BOARD.where(id);if(wh)facts.push(wh);
+  var facts=[KIND[s.k]+(s.sub?' ('+s.sub+')':'')];if(s.parts)facts.push(s.unit==='permits'?'One stop for '+s.parts.length+' permits at the same address':'One stop for '+s.parts.length+' buildings on the same site, with one contractor');if(bigJob(s))facts.push('Over $4 million, so it is kept off the walk-up routes. Best worked through the contractor’s office');var bk=backInfo(s,l,s.parts?groupNotes(s,L):null);if(bk)facts.push('Waiting for a second visit because '+bk.why+'. '+(bk.due<=Date.now()?'It is due now and':'From '+dayText(bk.due)+' it')+' goes back onto a route the next time the routes are split');if(s.u>1&&s.k!=='RM')facts.push(s.u+' homes under construction');if(s.f)facts.push(s.fin?s.x+' It stays on the list for a month after that.':finishIn(s)<0?'Past the typical finish for a job like it (around '+finishText(s)+'), so it is in its last stretch or done':'Expected to finish around '+finishText(s)+' (typical for a job of this kind and size, counted from the permit date)');if(s.sq)facts.push(s.sq.toLocaleString()+' sq ft'+(s.u>1?' in total':''));if(s.c)facts.push(fmtMoney(s.c)+' stated cost');if(s.k==='GO'&&s.x)facts.push(s.x);if(s.d)facts.push((s.k==='FS'?'Added ':'Permit issued ')+fmtD8(s.d));if(s.la)facts.push(Math.round(s.dist*1.3)+' miles from Weddington');var wh=BOARD.where(id);if(wh)facts.push(wh);
   var sat=s.la?'https://www.google.com/maps/@?api=1&map_action=map&center='+s.la+','+s.lo+'&zoom=19&basemap=satellite':'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.a+', NC');
   var notes=groupNotes(s,L).slice().reverse();
   var h='<div class="sheet-head"><div><h2 id="sh-title">'+esc(s.n||s.a)+'</h2><p class="row-sub">'+esc(s.a)+(s.z?' '+esc(s.z):'')+'</p></div><button class="btn sm" type="button" data-sh="close">Close</button></div>';
