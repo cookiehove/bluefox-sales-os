@@ -1053,7 +1053,7 @@ function fillReps(){
   if(document.activeElement!==$('#cf-o'))$('#cf-o').value=CFG.office||'';
 }
 /* called once the sign-in is known: a salesman is locked to his own name, the admin keeps the picker and the team setup */
-function applyRole(r){ROLE=r;if(r!=='admin'){ME=(r==='0'||r==='1')?r:'office';store.set('bf_me',ME);}fillReps();if(ME!=='office')$('#rt-rep').value=ME;BOARD.meChanged();var c=$('#cf-r0');c=c&&c.closest('.card');if(c)c.hidden=r!=='admin';renderAll();}
+function applyRole(r){ROLE=r;if(r!=='admin'){ME=(r==='0'||r==='1')?r:'office';store.set('bf_me',ME);}fillReps();if(ME!=='office')$('#rt-rep').value=ME;BOARD.meChanged();var c=$('#cf-r0');c=c&&c.closest('.card');if(c)c.hidden=r!=='admin';var zb=$('#zn-make');if(zb)zb.hidden=r!=='admin';var zg=$('#zn-big');zg=zg&&zg.closest('div');if(zg)zg.hidden=r!=='admin';renderAll();}
 function fillStatic(){
   setOptions($('#ld-stage'),[['','All stages'],['active','In progress (contact through quote)']].concat(STAGES));
   setOptions($('#ld-kind'),[['','All types'],['COM','All commercial'],['RES','All residential']].concat(Object.keys(KIND).map(function(k){return [k,KIND[k]];})));
@@ -1201,6 +1201,7 @@ function segmentPool(pool,per,budget){
   return {groups:groups,mi:bestMi};
 }
 function splitAreas(){
+  if(ROLE!=='admin'){toast('Only the admin can redraw the routes.');return;} /* redrawing changes everyone’s unclaimed routes */
   if(sitesState==='loading'){toast('The permit list is still loading.');return;}
   var hours=clamp(+$('#rt-hours').value||6,1,12),per=clamp(+$('#rt-stop').value||15,5,90),budget=hours*60,kinds={};
   document.querySelectorAll('#rt-types input:checked').forEach(function(c){c.value.split(',').forEach(function(k){kinds[k]=1;});});

@@ -1066,7 +1066,7 @@ function saveClaim(key,data){if(data)CLAIMS.set(key,data);else CLAIMS.delete(key
 function setOptions(sel,opts,keep){var v=keep===undefined?sel.value:keep;sel.innerHTML=opts.map(function(o){return '<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>';}).join('');if(opts.some(function(o){return String(o[0])===String(v);}))sel.value=v;}
 function repOpts(){return CFG.reps.map(function(n,i){return [String(i),n];});}
 /* called once the sign-in is known: a salesman is locked to his own name, the admin keeps the picker and the team setup */
-function applyRole(r){ROLE=r;if(r!=='admin'){ME=(r==='0'||r==='1')?r:'office';store.set('bf_me',ME);}fillReps();if(ME!=='office')$('#rt-rep').value=ME;BOARD.meChanged();var c=$('#cf-r0');c=c&&c.closest('.card');if(c)c.hidden=r!=='admin';refresh();}
+function applyRole(r){ROLE=r;if(r!=='admin'){ME=(r==='0'||r==='1')?r:'office';store.set('bf_me',ME);}fillReps();if(ME!=='office')$('#rt-rep').value=ME;BOARD.meChanged();var c=$('#cf-r0');c=c&&c.closest('.card');if(c)c.hidden=r!=='admin';var zb=$('#zn-make');if(zb)zb.hidden=r!=='admin';var zg=$('#zn-big');zg=zg&&zg.closest('div');if(zg)zg.hidden=r!=='admin';refresh();}
 function fillReps(){
   var lock=ROLE!==null&&ROLE!=='admin';
   setOptions($('#me'),lock?[[ME,meName()]]:[['office',officeName()]].concat(repOpts()),ME);$('#me').disabled=lock;
@@ -1233,6 +1233,7 @@ function segmentPool(pool,per,budget){
   return {groups:groups,mi:bestMi};
 }
 function splitAreas(){
+  if(ROLE!=='admin'){toast('Only the admin can redraw the routes.');return;} /* redrawing changes everyone’s unclaimed routes */
   var back=sendBack({sites:allSites(),leadOf:L_,claims:CLAIMS,saveLead:saveLead,saveClaim:saveClaim,by:meName()});
   var big=$('#zn-big').checked,p=planInputs(),kept=BOARD.kept(),pool=SHOWN.filter(function(s){return s.la&&s.k!=='RR'&&(big||!bigJob(s))&&stageOf(s.id)==='new'&&!BOARD.claimed(s.id);});
   if(!pool.length){toast('No unvisited, unclaimed sites are showing. Check the filters on the Sites tab.');return;}
