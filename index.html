@@ -260,6 +260,7 @@ setTimeout(function(){if(!window.BF_AUTH_LOADED){var m=document.getElementById('
       <h2>Numbered routes</h2>
       <details class="how"><summary>How this works</summary><p class="lede">Every unvisited job site is split into numbered routes, each an area one salesman can finish in a day. Press Claim on the route you are taking. It becomes your checklist, and everyone on the team sees it is yours. The routes with the most jobs finishing soon, or the biggest jobs, are numbered first. The rest run from nearest to farthest.</p></details>
       <div class="count" id="zn-sum"></div>
+      <div class="count" id="zn-rules"></div>
       <canvas class="map tall" id="zn-map" hidden role="img" aria-label="Sketch of the numbered routes. H is home base; each numbered outline is one route."></canvas>
       <div class="list zlist" id="zn-list"></div>
       <p class="fine">Splitting again redraws every route from the sites nobody has visited yet, starting and ending at home base, with the fewest total miles. It uses the hours, minutes per stop and site types set under Plan a single day below. A stop within about 500 feet of the one before it counts as the same plaza: no drive between them and 4 minutes there instead of a full stop. Routes already claimed keep their stops.</p>
@@ -276,7 +277,7 @@ setTimeout(function(){if(!window.BF_AUTH_LOADED){var m=document.getElementById('
       <p class="lede">Starts and ends at home base, Weddington. Picks job sites nobody has visited yet and skips anything already on the other salesman's route that day.</p>
       <div class="grid">
         <label class="f" for="rt-hours">Hours in the field<input type="number" id="rt-hours" min="1" max="12" step="0.5" value="7" inputmode="decimal"></label>
-        <label class="f" for="rt-stop">Minutes per stop<input type="number" id="rt-stop" min="5" max="90" step="1" value="7" inputmode="numeric"></label>
+        <label class="f" for="rt-stop">Minutes per stop<input type="number" id="rt-stop" min="5" max="90" step="1" value="8" inputmode="numeric"></label>
         <label class="f" for="rt-focus">Area<select id="rt-focus"><option value="">Closest to Weddington first</option></select></label>
       </div>
       <div class="checks" id="rt-types">
@@ -287,6 +288,7 @@ setTimeout(function(){if(!window.BF_AUTH_LOADED){var m=document.getElementById('
         <label><input type="checkbox" id="ty-rn" value="RN" checked>Single new homes</label>
         <label><input type="checkbox" id="ty-go" value="GO" checked>General contractor offices</label>
         <label><input type="checkbox" id="ty-fs" value="FS" checked>Sites found in the field</label>
+        <label><input type="checkbox" id="ty-big" value="BIG">Commercial jobs over $4 million (normally left off, to work through the contractor’s office)</label>
       </div>
       <div class="btns"><button class="btn primary" id="rt-build" type="button">Build route</button></div>
       <div id="rt-preview"></div>
@@ -419,6 +421,122 @@ function mapPt(s){return s.la?(s.la+','+s.lo):encodeURIComponent(s.a+', NC');}
 function mapsLinks(stops){var out=[],b=BASE.la+','+BASE.lo,origin=b;for(var i=0;i<stops.length;i+=9){var g=stops.slice(i,i+9),last=i+9>=stops.length;var dest=last?b:mapPt(g[g.length-1]);var wps=(last?g:g.slice(0,-1)).map(mapPt).join('%7C');out.push({label:(g.length>1?'Stops '+(i+1)+' to '+(i+g.length):'Stop '+(i+1))+(last?', then back':''),url:'https://www.google.com/maps/dir/?api=1&origin='+origin+'&destination='+dest+(wps?'&waypoints='+wps:'')+'&travelmode=driving'});origin=mapPt(g[g.length-1]);}return out;}
 function parseLL(text){var m=String(text||'').match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/);if(!m)return null;var la=+m[1],lo=+m[2];if(la<33||la>37.5||lo>-78||lo<-84)return null;return {la:la,lo:lo};}
 /*BOARD*/
+/* ---- route rules, one copy for the phone view and the map page ---- */
+/* Each sign-in is one person. The salesmen are locked to their own name; the admin can act as anyone. The emails are kept here only as fingerprints. */
+var WHO={'93e43ccdd1c998b6f7c92acf52b43195f42bc0e0e8d6338a594994bb31185211':'0','a00b4390a75bd3ec9e073451e0ca6a50eae3c8e51eebcd63b6844c78b47fda04':'1','00fed8c704879b7e29cc47d9e295b92edc35118ca84283acebb77b092e79e6f8':'admin'};
+function whoIs(email){
+  try{var b=new TextEncoder().encode(String(email||'').trim().toLowerCase());
+    return crypto.subtle.digest('SHA-256',b).then(function(d){var h=Array.prototype.map.call(new Uint8Array(d),function(x){return ('0'+x.toString(16)).slice(-2);}).join('');return WHO[h]||'office';},function(){return 'office';});
+  }catch(e){return Promise.resolve('office');}
+}
+function dayText(ms){var d=new Date(ms);return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getMonth()]+' '+d.getDate();}
+/* One stop per complex. Apartment and other multi-building jobs get a permit per building, but there is one contractor and one site office,
+   so buildings of the same job that sit together count as a single stop. The stop keeps the lead of the building that was worked last. */
+var GROUP_RE=/\(MF\)|\b(?:building|bldg)\.?\s*#?\s*\d+|clubhouse|amenity|cabana|leasing (?:office|center)/i,GROUP_RE2=/\b(?:Building|BUILDING|Bldg|BLDG)\.?\s+[A-H]\b/,GROUP_MI=0.15,GROUP_FAR=0.35;
+function grpCore(n){return (String(n||'').replace(/\([^)]*\)?/g,' ').replace(/\b(?:building|bldg)\b.*$/i,' ').replace(/(?:clubhouse|amenity|cabana|leasing).*$/i,' ').replace(/[^A-Za-z0-9 ]+/g,' ').trim().toLowerCase().split(/\s+/)[0])||'';}
+function grpClusters(raw){
+  var c=raw.filter(function(s){return s.la&&(s.k==='CN'||s.k==='CS'||s.k==='CA')&&(GROUP_RE.test(s.n)||GROUP_RE2.test(s.n));});
+  var n=c.length,par=[],core=c.map(function(s){return grpCore(s.n);}),i,j;
+  for(i=0;i<n;i++)par[i]=i;
+  function find(x){while(par[x]!==x){par[x]=par[par[x]];x=par[x];}return x;}
+  for(i=0;i<n;i++)for(j=i+1;j<n;j++){var same=!!core[i]&&core[i]===core[j];if(core[i]&&core[j]&&!same)continue;if(hav(c[i],c[j])<=(same?GROUP_FAR:GROUP_MI)){var a=find(i),b=find(j);if(a!==b)par[a]=b;}}
+  var g={},out=[];for(i=0;i<n;i++){var r=find(i);(g[r]=g[r]||[]).push(c[i]);}
+  Object.keys(g).forEach(function(k){if(g[k].length>1)out.push(g[k].sort(function(x,y){return String(x.d).localeCompare(String(y.d))||String(x.id).localeCompare(String(y.id));}));});
+  return out.sort(function(x,y){return String(x[0].id).localeCompare(String(y[0].id));});
+}
+function grpName(ms,rep){
+  var COMPANY=/construct|builder|building group|contract|\binc\b|\bllc\b|\bll$|corp|electric|company|\bco\b|group|homes|&/i;
+  var names=ms.map(function(m){return String(m.n||'').replace(/^\s*\((?:MF|HR)\)\s*/i,'');});
+  function nz(w){return w.toLowerCase().replace(/[^a-z0-9]/g,'');}
+  var w=names[0].split(/\s+/),k=w.length;
+  names.forEach(function(x){var v=x.split(/\s+/),i=0;while(i<k&&i<v.length&&nz(v[i])===nz(w[i]))i++;k=i;});
+  var base=w.slice(0,k).join(' ').replace(/\b(?:building|bldg)\b.*$/i,'').replace(/\([^)]*$/,'').replace(/[\s\-–,\/#.]+$/,'');
+  if(base.replace(/[^A-Za-z0-9]/g,'').length>=4)return base;
+  var cnt={},best='';
+  ms.forEach(function(m){(String(m.n||'').match(/\(([^)]+)\)/g)||[]).forEach(function(p){p=p.slice(1,-1).trim();if(/^(MF|HR)$/i.test(p)||COMPANY.test(p)||p.length<3)return;var key=p.toLowerCase();cnt[key]=(cnt[key]||0)+1;if(!best||cnt[key]>cnt[best])best=key;});});
+  if(!best){var cc={};ms.forEach(function(m){var x=grpCore(m.n);if(x){cc[x]=(cc[x]||0)+1;if(!best||cc[x]>cc[best])best=x;}});}
+  if(best)return best.replace(/\b[a-z]/g,function(ch){return ch.toUpperCase();});
+  return 'Buildings at '+String(rep.a||'').replace(/\s+\d{5}$/,'');
+}
+function mergeStop(ms,rep){
+  var o={},k;for(k in rep)o[k]=rep[k];
+  var sq=0,c=0,d='',f='',fin=true;
+  ms.forEach(function(m){sq+=m.sq||0;c+=m.c||0;if(m.d&&(!d||m.d<d))d=m.d;if(!m.fin){fin=false;if(m.f&&(!f||m.f<f))f=m.f;}});
+  o.n=grpName(ms,rep)+' ('+ms.length+' buildings)';o.sq=sq;o.c=c;o.d=d||rep.d;o.fin=fin;if(!fin)o.f=f||rep.f;o.u=1;o.parts=ms;
+  return o;
+}
+function groupSites(raw,leads){
+  var G=groupSites;if(G.raw!==raw){G.raw=raw;G.cl=grpClusters(raw);G.made={};G.out=null;G.key='';}
+  if(!G.cl.length)return raw;
+  var reps=[],key='';
+  G.cl.forEach(function(ms){var rep=null,ru=-1;ms.forEach(function(m){var l=leads.get(m.id);if(l&&(l.upd||0)>ru){ru=l.upd||0;rep=m;}});rep=rep||ms[0];reps.push(rep);key+=rep.id+'|';});
+  if(G.out&&G.key===key)return G.out;
+  var hide={},at={};
+  G.cl.forEach(function(ms,ci){var rep=reps[ci],k=ci+':'+rep.id,o=G.made[k]||(G.made[k]=mergeStop(ms,rep));ms.forEach(function(m){hide[m.id]=1;});at[rep.id]=o;});
+  G.key=key;G.out=raw.filter(function(s){return !hide[s.id]||at[s.id];}).map(function(s){return at[s.id]||s;});
+  return G.out;
+}
+/* every note on a complex: its own, plus what was written on its other buildings before they became one stop */
+function groupNotes(s,leadOf){
+  var own=((leadOf(s.id)||{}).notes||[]).slice();if(!s.parts)return own;
+  var seen={};own.forEach(function(n){seen[(n.by||'')+'|'+n.x]=1;});
+  s.parts.forEach(function(m){if(m.id===s.id)return;((leadOf(m.id)||{}).notes||[]).forEach(function(n){if(!realNote(n))return;var k=(n.by||'')+'|'+n.x;if(seen[k])return;seen[k]=1;own.push(n);});});
+  return own.sort(function(a,b){return (a.t||0)-(b.t||0);});
+}
+function partsHtml(s,esc){return '<details style="margin:6px 0 10px"><summary style="cursor:pointer">The '+s.parts.length+' buildings in this stop</summary><ul class="facts">'+s.parts.map(function(m){return '<li>'+esc(m.n)+', '+esc(m.a)+'</li>';}).join('')+'</ul></details>';}
+/* Jobs this big are not won by walking up to the site. They stay off the routes unless the box is ticked, to be worked through the contractor's office. */
+var BIG_JOB=4e6;
+function bigJob(s){return !!(s&&s.k&&s.k[0]==='C'&&s.c>=BIG_JOB);}
+/* Model homes open at about 10. A route starts at about 9, so a model home is kept out of the first hour:
+   the route is run the other way round if that does it, otherwise the early model homes move to the end. */
+var MODEL_OPEN_MIN=60;
+function modelsLater(r,per){
+  if(!r.some(function(s){return s.k==='RM';}))return r;
+  function early(a){var prev=BASE,t=0,out=[];a.forEach(function(s){t+=legMin(prev,s);if(s.k==='RM'&&t<MODEL_OPEN_MIN)out.push(s);t+=visitMin(prev,s,per);prev=s;});return out;}
+  var e=early(r);if(!e.length)return r;
+  var rev=r.slice().reverse();if(!early(rev).length)return rev;
+  return r.filter(function(s){return e.indexOf(s)<0;}).concat(e);
+}
+/* Second visits. A stop left at Visited whose notes say nobody was there, or that work had not started, is worth another trip.
+   It waits two weeks (nobody there), a week (closed) or three months (not started), or until its follow-up date if one was set,
+   and then goes back onto the routes the next time they are split. It is sent back twice at most. */
+var BACK_MAX=2,BACK_MARK='Back on the route list for a second visit';
+var BACK_NOT=/break(?:ing|s)? ground|broken? ground|not started|n.t started|no work yet|work has not started|empty lot|just dirt/i;
+var BACK_NOBODY=/nobody|no one (?:was |is )?(?:on ?site|here|there|around)|no (?:gc|super\w*|contractor) (?:was |is )?(?:on ?site|here|there|around)|come back/i;
+var BACK_CLOSED=/\bclosed\b/i,BACK_NO=/looks finished|already (?:done|cleaned|finished)|don.?t come|do not come/i;
+function backInfo(s,l,all){
+  if(!s||!l||(l.st||'new')!=='visited'||s.fin||(l.rv||0)>=BACK_MAX)return null;
+  var ns=(all||l.notes||[]).filter(realNote),i0=0,days=0,t=0,why='',no=false;
+  ns.forEach(function(n,i){if(String(n.x).indexOf(BACK_MARK)===0)i0=i+1;});
+  ns.slice(i0).forEach(function(n){var x=String(n.x);
+    if(BACK_NO.test(x)){no=true;return;}
+    if(BACK_NOT.test(x)){days=90;why='work had not started';t=n.t||t;}
+    else if(BACK_NOBODY.test(x)){if(days<90){days=14;why='nobody was on site';t=n.t||t;}}
+    else if(BACK_CLOSED.test(x)){if(days<14){days=7;why='it was closed';t=n.t||t;}}
+  });
+  if(no||!days||!t)return null;
+  var due=t+days*864e5;if(l.next&&/^\d{4}-\d{2}-\d{2}/.test(l.next)){var d=new Date(String(l.next).slice(0,10)+'T00:00:00').getTime();if(d)due=d;}
+  return {due:due,why:why,t:t};
+}
+function backList(sites,leadOf){var out=[];sites.forEach(function(s){var b=backInfo(s,leadOf(s.id),s.parts?groupNotes(s,leadOf):null);if(b)out.push({s:s,due:b.due,why:b.why,t:b.t});});return out;}
+/* run just before the routes are split: stops that are due go back to Not visited yet and come off the finished checklist they were on */
+function sendBack(o){
+  var now=o.now||Date.now(),due=backList(o.sites,o.leadOf).filter(function(b){return b.due<=now;});if(!due.length)return 0;
+  var set={},edits=[];due.forEach(function(b){set[b.s.id]=1;});
+  o.claims.forEach(function(c,k){var ids=(c.ids||[]).filter(function(x){return !set[x];});if(ids.length!==(c.ids||[]).length)edits.push([k,ids.length?Object.assign({},c,{ids:ids}):null]);});
+  edits.forEach(function(e){o.saveClaim(e[0],e[1]);});
+  due.forEach(function(b){var l=o.leadOf(b.s.id);o.saveLead(b.s.id,{st:'new',rep:null,rv:(l.rv||0)+1,next:'',notes:(l.notes||[]).concat([{t:now,by:o.by,x:BACK_MARK+': '+b.why+' on '+dayText(b.t)+'.'}]).slice(-40)});});
+  return due.length;
+}
+function rulesText(sites,leadOf){
+  var g=0,nb=0,big=0,now=Date.now(),t=[];
+  sites.forEach(function(s){if(s.parts){g++;nb+=s.parts.length;}if(bigJob(s)&&((leadOf(s.id)||{}).st||'new')==='new')big++;});
+  var bl=backList(sites,leadOf),due=0,next=0;bl.forEach(function(b){if(b.due<=now)due++;else if(!next||b.due<next)next=b.due;});
+  if(g)t.push(g+(g===1?' multi-building complex counts as one stop':' multi-building complexes count as one stop each')+' ('+nb+' buildings in all).');
+  if(big)t.push(big+' unvisited commercial '+(big===1?'job':'jobs')+' over $4 million '+(big===1?'stays':'stay')+' off the routes unless that box is ticked. Work '+(big===1?'it':'them')+' through the contractor’s office.');
+  if(bl.length)t.push(bl.length+(bl.length===1?' site is':' sites are')+' waiting for a second visit because nobody was there or work had not started. '+(due?due+(due===1?' is due now and goes':' are due now and go')+' back onto the routes the next time they are split.':'The first is due '+dayText(next)+'. Each goes back onto the routes the first time they are split after its date.'));
+  return t.join(' ');
+}
 /* ---- which routes go first. A route scores a point for every job due to finish within about three months (a point and a half if it is within a month),
    a little for one that has only just passed its estimated finish, and half a point for each large job (stated cost of $2 million or more, or 20,000 sq ft or more)
    and each builder neighborhood. The top third of routes by that score are numbered first, highest score first; the rest keep their nearest-to-farthest order. ---- */
@@ -427,7 +545,7 @@ function routeUrgency(stops,now){var t=0;stops.forEach(function(s){t+=stopUrgenc
 function soonCount(stops,now){var n=0;stops.forEach(function(s){if(s.fin)return;var m=finishIn(s,now);if(m!==null&&m>=0&&m<=3)n++;});return n;}
 function frontLoad(zs,now){var sc=zs.map(function(z,i){return {z:z,i:i,u:routeUrgency(z.stops||[],now)};}),n=Math.round(zs.length/3),top=sc.slice().sort(function(a,b){return (b.u-a.u)||(a.i-b.i);}).slice(0,n),set={};top.forEach(function(o){set[o.i]=1;});return top.map(function(o){return o.z;}).concat(sc.filter(function(o){return !set[o.i];}).map(function(o){return o.z;}));}
 /* ---- route claims, route checklists and the master list: one copy, used by the phone view and the map page ---- */
-var QUICK=['Nobody on site','Left a card','Met the superintendent','Got the contractor’s contact','Come back later','Site looks finished'];
+var QUICK=['Nobody on site','Work has not started','Left a card','Met the superintendent','Got the contractor’s contact','Come back later','Site looks finished'];
 var IN_PLAY=['contact','bidlist','walk_sched','walk_done','quoted'];
 function cfgFrom(c){return {reps:(c.reps||[]).slice(0,2).map(String),office:String((c&&c.office)||'').slice(0,30)};}
 /* ---- pictures on a stop. A picture is shrunk on the device before it is saved. A small preview travels with the lead, so lists show it at once
@@ -863,7 +981,7 @@ function fmtMoney(n){if(!n)return '';if(n>=1e6)return '$'+(n/1e6).toFixed(n>=1e7
 function fmtDur(min){var h=Math.floor(min/60),m=Math.round(min-h*60);if(m===60){h++;m=0;}return (h?h+' h ':'')+m+' min';}
 function clamp(v,a,b){return Math.max(a,Math.min(b,v));}
 
-var SITES=[],CUSTOM=[],BY=new Map(),LEADS=new Map(),ROUTES=new Map(),CLAIMS=new Map();
+var RAWSITES=[],SITES=[],ROLE=null,CUSTOM=[],BY=new Map(),LEADS=new Map(),ROUTES=new Map(),CLAIMS=new Map();
 var CFG={reps:['Salesman 1','Salesman 2'],office:''};
 var db=null,PICSTORE=null,CAN_SAVE=true,ME='office',LIMIT=40,PREVIEW=null,ZONES=null,sitesState='loading',openId=null,armed=null;
 var store={get:function(k){try{return localStorage.getItem(k);}catch(e){return null;}},set:function(k,v){try{localStorage.setItem(k,v);}catch(e){}}};
@@ -875,7 +993,7 @@ function officeName(){return CFG.office||'Office';}
 function meName(){return ME==='office'?officeName():repName(ME);}
 function allSites(){return SITES.concat(CUSTOM);}
 function rebuild(){
-  CUSTOM=[];
+  SITES=groupSites(RAWSITES,LEADS);CUSTOM=[];
   LEADS.forEach(function(l,id){if(l&&l.site){var s=l.site;var o={id:id,k:'FS',n:s.n||'Unnamed site',a:s.a||'',z:'',la:+s.la||0,lo:+s.lo||0,sq:+s.sq||0,c:0,d:s.d||'',o:'',u:1,town:s.town||'Other',sub:s.sub||''};o.dist=o.la?hav(BASE,o):9999;CUSTOM.push(o);}});
   BY=new Map();SITES.forEach(function(s){BY.set(s.id,s);});CUSTOM.forEach(function(s){BY.set(s.id,s);});
 }
@@ -912,13 +1030,16 @@ function saveCfg(){if(db)chain('config/main',function(){return db.doc('config/ma
 function setOptions(sel,opts,keep){var v=keep===undefined?sel.value:keep;sel.innerHTML=opts.map(function(o){return '<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>';}).join('');if(opts.some(function(o){return String(o[0])===String(v);}))sel.value=v;}
 function repOpts(){return CFG.reps.map(function(n,i){return [String(i),n];});}
 function fillReps(){
-  setOptions($('#me'),[['office',officeName()]].concat(repOpts()),ME);
-  setOptions($('#rt-rep'),repOpts());
+  var lock=ROLE!==null&&ROLE!=='admin';
+  setOptions($('#me'),lock?[[ME,meName()]]:[['office',officeName()]].concat(repOpts()),ME);$('#me').disabled=lock;
+  setOptions($('#rt-rep'),lock&&ME!=='office'?[[ME,repName(ME)]]:repOpts());
   setOptions($('#ld-rep'),[['','Anyone'],['none','Unassigned']].concat(repOpts()));
   if(document.activeElement!==$('#cf-r0'))$('#cf-r0').value=CFG.reps[0]||'';
   if(document.activeElement!==$('#cf-r1'))$('#cf-r1').value=CFG.reps[1]||'';
   if(document.activeElement!==$('#cf-o'))$('#cf-o').value=CFG.office||'';
 }
+/* called once the sign-in is known: a salesman is locked to his own name, the admin keeps the picker and the team setup */
+function applyRole(r){ROLE=r;if(r!=='admin'){ME=(r==='0'||r==='1')?r:'office';store.set('bf_me',ME);}fillReps();if(ME!=='office')$('#rt-rep').value=ME;BOARD.meChanged();var c=$('#cf-r0');c=c&&c.closest('.card');if(c)c.hidden=r!=='admin';renderAll();}
 function fillStatic(){
   setOptions($('#ld-stage'),[['','All stages'],['active','In progress (contact through quote)']].concat(STAGES));
   setOptions($('#ld-kind'),[['','All types'],['COM','All commercial'],['RES','All residential']].concat(Object.keys(KIND).map(function(k){return [k,KIND[k]];})));
@@ -1015,8 +1136,8 @@ function buildPreview(){
   var date=$('#rt-date').value,mine=routeKey(),hours=clamp(+$('#rt-hours').value||6,1,12),per=clamp(+$('#rt-stop').value||15,5,90),focus=$('#rt-focus').value,kinds={};
   document.querySelectorAll('#rt-types input:checked').forEach(function(c){c.value.split(',').forEach(function(k){kinds[k]=1;});});
   var taken={};ROUTES.forEach(function(r,id){if(r.date===date&&id!==mine)(r.ids||[]).forEach(function(x){taken[x]=1;});});
-  var cands=allSites().filter(function(s){return s.la&&kinds[s.k]&&!taken[s.id]&&stageOf(s.id)==='new'&&(!focus||s.town===focus);});
-  var stops=twoOpt(greedy(cands,hours*60,per));
+  var cands=allSites().filter(function(s){return s.la&&kinds[s.k]&&(kinds.BIG||!bigJob(s))&&!taken[s.id]&&stageOf(s.id)==='new'&&(!focus||s.town===focus);});
+  var stops=modelsLater(twoOpt(greedy(cands,hours*60,per)),per);
   PREVIEW={ids:stops.map(function(s){return s.id;}),per:per,msg:cands.length?'':'No unvisited job sites match that area and those types.'};
   renderPreview();
   var el=$('#rt-preview');if(el.scrollIntoView)el.scrollIntoView({block:'nearest'});
@@ -1039,7 +1160,7 @@ function parseZones(text){var ls=String(text||'').trim().split('\n'),m=(ls[0]||'
 function staleBuiltin(z,d){return !!(z&&d&&z.made!==d.made&&(z.builtin||(d.prev||[]).indexOf(z.made)>=0));}
 var DEFAULT_ZONES=null;
 /* day areas */
-function orderStops(stops){var pool=stops.filter(function(s){return s.la;}),rest=stops.filter(function(s){return !s.la;}),cur=BASE,out=[];while(pool.length){var bi=0,bd=1e9;for(var i=0;i<pool.length;i++){var d=hav(cur,pool[i]);if(d<bd){bd=d;bi=i;}}cur=pool.splice(bi,1)[0];out.push(cur);}return twoOpt(out).concat(rest);}
+function orderStops(stops){var pool=stops.filter(function(s){return s.la;}),rest=stops.filter(function(s){return !s.la;}),cur=BASE,out=[];while(pool.length){var bi=0,bd=1e9;for(var i=0;i<pool.length;i++){var d=hav(cur,pool[i]);if(d<bd){bd=d;bi=i;}}cur=pool.splice(bi,1)[0];out.push(cur);}return modelsLater(twoOpt(out),(ZONES&&+ZONES.per)||8).concat(rest);}
 function hilbertD(x,y,n){var rx,ry,s,d=0,t;for(s=n>>1;s>0;s>>=1){rx=(x&s)>0?1:0;ry=(y&s)>0?1:0;d+=s*s*((3*rx)^ry);if(ry===0){if(rx===1){x=n-1-x;y=n-1-y;}t=x;x=y;y=t;}}return d;}
 function hull(pts){
   pts=pts.slice().sort(function(a,b){return a[0]-b[0]||a[1]-b[1];});
@@ -1069,7 +1190,8 @@ function splitAreas(){
   if(sitesState==='loading'){toast('The permit list is still loading.');return;}
   var hours=clamp(+$('#rt-hours').value||6,1,12),per=clamp(+$('#rt-stop').value||15,5,90),budget=hours*60,kinds={};
   document.querySelectorAll('#rt-types input:checked').forEach(function(c){c.value.split(',').forEach(function(k){kinds[k]=1;});});
-  var kept=BOARD.kept(),pool=allSites().filter(function(s){return s.la&&s.k!=='RR'&&kinds[s.k]&&stageOf(s.id)==='new'&&!BOARD.claimed(s.id);});
+  var back=sendBack({sites:allSites(),leadOf:L,claims:CLAIMS,saveLead:saveLead,saveClaim:saveClaim,by:meName()});
+  var kept=BOARD.kept(),pool=allSites().filter(function(s){return s.la&&s.k!=='RR'&&kinds[s.k]&&(kinds.BIG||!bigJob(s))&&stageOf(s.id)==='new'&&!BOARD.claimed(s.id);});
   if(!pool.length){toast('No unvisited, unclaimed job sites match those site types.');return;}
   var zs=[],bestMi=0,now=new Date();
   (BY_FINISH?[0,1,2,3]:[-1]).forEach(function(w){var part=w<0?pool:pool.filter(function(s){return waveOf(s,now)===w;});if(!part.length)return;var r=segmentPool(part,per,budget);bestMi+=r.mi;
@@ -1079,11 +1201,11 @@ function splitAreas(){
   ZONES={made:Date.now(),by:meName(),per:per,hours:hours,miles:Math.round(bestMi),list:zs.map(function(z,i){return {n:i+1,ids:z.ids,w:z.w};})};
   armed=null;
   if(db)chain('zones/main',function(){return db.doc('zones/main').set(ZONES);});else saveLocal();
-  renderZones();toast('Split '+pool.length.toLocaleString()+' sites into '+ZONES.list.length+' numbered routes.');
+  renderZones();toast('Split '+pool.length.toLocaleString()+' sites into '+ZONES.list.length+' numbered routes.'+(back?' '+back+(back===1?' site is':' sites are')+' back on for a second visit.':''));
 }
 function renderZones(){BOARD.begin();renderZoneList();BOARD.render();}
 function renderZoneList(){
-  var box=$('#zn-list'),sum=$('#zn-sum');
+  var box=$('#zn-list'),sum=$('#zn-sum'),rl=$('#zn-rules');if(rl)rl.textContent=rulesText(allSites(),L);
   $('#zn-make').textContent=ZONES?(armed==='zones'?'Tap again to replace the current routes':'Split again'):'Split into numbered routes';
   if(sitesState==='loading'){sum.textContent='';box.innerHTML='';$('#zn-map').hidden=true;return;}
   if(!ZONES||!ZONES.list||!ZONES.list.length){sum.textContent='';box.innerHTML='<div class="empty">No numbered routes yet.</div>';$('#zn-map').hidden=true;return;}
@@ -1146,11 +1268,11 @@ function closeSheet(fromBack){$('#overlay').classList.remove('on');openId=null;l
   if(sheetHist){sheetHist=false;if(fromBack!==true){try{if(history.state&&history.state.bfSheet)history.back();}catch(e){}}}}
 function openLead(id){
   var s=BY.get(id);if(!s)return;var l=L(id),st=l.st||'new';openId=id;
-  var facts=[KIND[s.k]+(s.sub?' ('+s.sub+')':'')];if(s.u>1&&s.k!=='RM')facts.push(s.u+' homes under construction');if(s.f)facts.push(s.fin?s.x+' It stays on the list for a month after that.':finishIn(s)<0?'Past the typical finish for a job like it (around '+finishText(s)+'), so it is in its last stretch or done':'Expected to finish around '+finishText(s)+' (typical for a job of this kind and size, counted from the permit date)');if(s.sq)facts.push(s.sq.toLocaleString()+' sq ft'+(s.u>1?' in total':''));if(s.c)facts.push(fmtMoney(s.c)+' stated cost');if(s.k==='GO'&&s.x)facts.push(s.x);if(s.d)facts.push((s.k==='FS'?'Added ':'Permit issued ')+fmtD8(s.d));if(s.la)facts.push(Math.round(s.dist*1.3)+' miles from Weddington');var wh=BOARD.where(id);if(wh)facts.push(wh);
+  var facts=[KIND[s.k]+(s.sub?' ('+s.sub+')':'')];if(s.parts)facts.push('One stop for '+s.parts.length+' buildings on the same site, with one contractor');if(bigJob(s))facts.push('Over $4 million, so it is kept off the walk-up routes. Best worked through the contractor’s office');var bk=backInfo(s,l,s.parts?groupNotes(s,L):null);if(bk)facts.push('Waiting for a second visit because '+bk.why+'. '+(bk.due<=Date.now()?'It is due now and':'From '+dayText(bk.due)+' it')+' goes back onto a route the next time the routes are split');if(s.u>1&&s.k!=='RM')facts.push(s.u+' homes under construction');if(s.f)facts.push(s.fin?s.x+' It stays on the list for a month after that.':finishIn(s)<0?'Past the typical finish for a job like it (around '+finishText(s)+'), so it is in its last stretch or done':'Expected to finish around '+finishText(s)+' (typical for a job of this kind and size, counted from the permit date)');if(s.sq)facts.push(s.sq.toLocaleString()+' sq ft'+(s.u>1?' in total':''));if(s.c)facts.push(fmtMoney(s.c)+' stated cost');if(s.k==='GO'&&s.x)facts.push(s.x);if(s.d)facts.push((s.k==='FS'?'Added ':'Permit issued ')+fmtD8(s.d));if(s.la)facts.push(Math.round(s.dist*1.3)+' miles from Weddington');var wh=BOARD.where(id);if(wh)facts.push(wh);
   var sat=s.la?'https://www.google.com/maps/@?api=1&map_action=map&center='+s.la+','+s.lo+'&zoom=19&basemap=satellite':'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(s.a+', NC');
-  var notes=(l.notes||[]).slice().reverse();
+  var notes=groupNotes(s,L).slice().reverse();
   var h='<div class="sheet-head"><div><h2 id="sh-title">'+esc(s.n||s.a)+'</h2><p class="row-sub">'+esc(s.a)+(s.z?' '+esc(s.z):'')+'</p></div><button class="btn sm" type="button" data-sh="close">Close</button></div>';
-  h+='<ul class="facts">'+facts.map(function(f){return '<li>'+esc(f)+'</li>';}).join('')+'</ul>';
+  h+='<ul class="facts">'+facts.map(function(f){return '<li>'+esc(f)+'</li>';}).join('')+'</ul>';if(s.parts)h+=partsHtml(s,esc);
   if(s.k==='RM'&&s.x)h+='<p class="row-sub">'+esc(s.x)+'</p>';
   if(s.o)h+=s.k==='GO'?'<p class="row-sub">Office phone: <a href="tel:'+esc(s.o.replace(/[^0-9+]/g,''))+'">'+esc(s.o)+'</a></p>':'<p class="row-sub">'+(s.k==='RM'?'Builder or owner on the permits: ':'Property owner on the permit: ')+esc(s.o)+'</p>';
   if(/^(COM|RES|CAB)-/.test(s.id))h+='<p class="row-sub">Permit number: '+esc(s.id.replace(/^CAB-/,''))+'</p>';
@@ -1168,7 +1290,7 @@ function openLead(id){
     +'</div><label class="f" for="sh-note">Add a note<textarea id="sh-note" maxlength="600" placeholder="Who you spoke to, what they said, what happens next"></textarea></label>'
     +'<div class="btns"><button class="btn primary" type="button" data-sh="save">Save</button></div></div>';
   h+='<div class="card"><h3>Pictures</h3>'+BOARD.picStrip(id)+'<p class="fine">Up to '+PIC_MAX+' for each stop. A picture is saved the moment you add it, so there is no need to press Save. Tap one to see it full size.</p></div>';
-  h+='<div class="card"><h2>Put on a route</h2><div class="grid"><label class="f" for="sh-rt-rep">Salesman<select id="sh-rt-rep">'+CFG.reps.map(function(n,i){return '<option value="'+i+'"'+(String(i)===$('#rt-rep').value?' selected':'')+'>'+esc(n)+'</option>';}).join('')+'</select></label><label class="f" for="sh-rt-date">Day<input id="sh-rt-date" type="date" value="'+esc($('#rt-date').value||todayStr())+'"></label></div><div class="btns"><button class="btn" type="button" data-sh="route">Add to that route</button></div></div>';
+  h+='<div class="card"><h2>Put on a route</h2><div class="grid"><label class="f" for="sh-rt-rep">Salesman<select id="sh-rt-rep">'+CFG.reps.map(function(n,i){return (ROLE!==null&&ROLE!=='admin'&&ME!=='office'&&String(i)!==ME)?'':'<option value="'+i+'"'+(String(i)===$('#rt-rep').value?' selected':'')+'>'+esc(n)+'</option>';}).join('')+'</select></label><label class="f" for="sh-rt-date">Day<input id="sh-rt-date" type="date" value="'+esc($('#rt-date').value||todayStr())+'"></label></div><div class="btns"><button class="btn" type="button" data-sh="route">Add to that route</button></div></div>';
   h+='<div class="card"><h2>History</h2>'+(notes.length?notes.map(function(n){return '<div class="note"><time>'+esc(fmtWhen(n.t))+' · '+esc(n.by||'')+'</time>'+esc(n.x)+'</div>';}).join(''):'<p class="row-sub">No notes yet.</p>')+'</div>';
   $('#sheet').innerHTML=h;$('#overlay').classList.add('on');$('#sheet').scrollTop=0;lockPage(true);
   if(!sheetHist){try{history.pushState({bfSheet:1},'');sheetHist=true;}catch(e){}}
@@ -1229,7 +1351,7 @@ function renderAll(){renderLeads();renderRoutes();renderPipeline();}
 
 function wire(){
   window.addEventListener('hashchange',function(){showView();window.scrollTo(0,0);});
-  $('#me').addEventListener('change',function(){ME=this.value;store.set('bf_me',ME);if(ME!=='office')$('#rt-rep').value=ME;BOARD.meChanged();renderAll();});
+  $('#me').addEventListener('change',function(){if(ROLE!=='admin'){this.value=ME;return;}ME=this.value;store.set('bf_me',ME);if(ME!=='office')$('#rt-rep').value=ME;BOARD.meChanged();renderAll();});
   ['#rt-rep','#rt-date'].forEach(function(s){$(s).addEventListener('change',function(){PREVIEW=null;armed=null;renderRoutes();});});
   $('#rt-build').addEventListener('click',buildPreview);
   $('#zn-make').addEventListener('click',function(){if(ZONES&&armed!=='zones'){armed='zones';renderZones();setTimeout(function(){if(armed==='zones'){armed=null;renderZones();}},4000);}else{var b=this;b.textContent='Working out the best split…';b.disabled=true;setTimeout(function(){b.disabled=false;splitAreas();renderZones();},40);}});
@@ -1265,7 +1387,7 @@ function pickZones(){ZONES=(ZDOC&&Array.isArray(ZDOC.list)&&!staleBuiltin(ZDOC,D
 async function loadSites(){rebuild();fillTowns();renderAll();}
 async function connect(){
   setConn('','Sign in to load the team’s data');
-  ACCT=await window.BFREADY;db=ACCT.db;PICSTORE=picStoreDb(db);
+  ACCT=await window.BFREADY;db=ACCT.db;PICSTORE=picStoreDb(db);applyRole(await whoIs(ACCT.email));
   $('#acct-email').textContent=ACCT.email;$('#acct').hidden=false;
   $('#acct-out').addEventListener('click',function(){try{localStorage.removeItem('bf_pack');}catch(e){}ACCT.signOut();});
   window.BF_onWriteError=function(e){toast((e&&e.code==='permission-denied')?'That change was refused. This sign-in is not on the team list.':'That change did not save ('+((e&&e.code)||'error')+'). Check your signal and try again.');};
@@ -1275,7 +1397,7 @@ async function connect(){
   function bad(e){clearTimeout(slow);setConn('err',(e&&e.code==='permission-denied')?'This sign-in is not on the team list':'Shared data unavailable');}
   window.addEventListener('offline',function(){setConn('local','No signal. Changes are kept and sent later');});
   window.addEventListener('online',function(){if(live)setConn('live','Live, shared with the team');});
-  function onSitesSnap(s){var t=s.exists?String((s.data()||{}).text||''):'';var bb=s.exists?(s.data()||{}).base:null;if(bb&&+bb.la&&+bb.lo){BASE.la=+bb.la;BASE.lo=+bb.lo;BASE.n=String(bb.n||'Home base');BASE.a=String(bb.a||'');}SITES=t?parseSites(t):[];sitesState=t?'ready':'failed';rebuild();fillTowns();renderAll();renderZones();}
+  function onSitesSnap(s){var t=s.exists?String((s.data()||{}).text||''):'';var bb=s.exists?(s.data()||{}).base:null;if(bb&&+bb.la&&+bb.lo){BASE.la=+bb.la;BASE.lo=+bb.lo;BASE.n=String(bb.n||'Home base');BASE.a=String(bb.a||'');}RAWSITES=t?parseSites(t):[];SITES=groupSites(RAWSITES,LEADS);sitesState=t?'ready':'failed';rebuild();fillTowns();renderAll();renderZones();}
   function onZonesSnap(s){var t=s.exists?String((s.data()||{}).text||''):'';DEFAULT_ZONES=t?parseZones(t):null;pickZones();}
   var PKEY='',packMade=-1,packAt=0;
   function b64u8(x){var b=atob(x),u=new Uint8Array(b.length);for(var i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return u;}
